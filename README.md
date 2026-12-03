@@ -18,4 +18,10 @@ node --check web/app.js
 
 Consulte el [estado del desarrollo](docs/DEVELOPMENT_STATUS.md) y la [arquitectura](docs/ARCHITECTURE.md).
 
+Para cargar el piloto bibliográfico en el arranque, use `python -B server.py --seed-vee`.
+En el proyecto **El futuro restringido**, abra **Avances propuestos** y busque **VEE-001**.
+La propuesta incluye pasajes para inspección y queda pendiente de decisión humana.
+Para abrir la base separada del piloto cuando esté disponible localmente, defina
+`$env:TRAZACLARA_DB = (Resolve-Path .\vee001.sqlite3).Path` antes de arrancar el servidor.
+
 La prueba HTML usa Playwright como dependencia opcional de verificación. Ejecute `node tests/browser.cjs` desde este directorio. Si dispone de una instalación local de Playwright o Chromium en otra ruta, indique `TRAZACLARA_PLAYWRIGHT` y `TRAZACLARA_CHROMIUM`. La prueba crea una base temporal y genera su propio token.

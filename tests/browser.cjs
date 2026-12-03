@@ -11,7 +11,7 @@ const { chromium } = require(process.env.TRAZACLARA_PLAYWRIGHT || "playwright");
 async function main() {
   const dir = await mkdtemp(join(tmpdir(), "trazaclara-browser-"));
   const token = randomBytes(32).toString("hex");
-  const server = spawn(process.env.TRAZACLARA_PYTHON || "python", ["-B","server.py","--port","0"], {
+  const server = spawn(process.env.TRAZACLARA_PYTHON || "python", ["-B","server.py","--port","0","--seed-vee"], {
     env: {...process.env, TRAZACLARA_TOKEN:token, TRAZACLARA_USERS:"{}", TRAZACLARA_DB:join(dir,"test.sqlite3")},
     stdio:["ignore","pipe","inherit"]
   });
@@ -28,7 +28,15 @@ async function main() {
     const fill = (name, value) => page.getByLabel(name,{exact:true}).fill(value);
     await fill("Token local", token);
     await click("Entrar");
-    await fill("Título", "Proyecto de prueba en navegador");
+    await click("El futuro restringido");
+    await click("Avances propuestos");
+    const pilot = page.getByRole("heading",{name:"VEE-001 · Tres dimensiones del horizonte vital"}).locator("..");
+    await pilot.getByText(/KE-VEE-001 · Propuesto/).waitFor();
+    await pilot.getByText(/p\. 68 impresa/).first().click();
+    const sourceLink = pilot.getByRole("link",{name:"Abrir documento consultado"}).first();
+    await sourceLink.waitFor();
+    assert.match(await sourceLink.getAttribute("href"), /worldbank\.org/);
+    await page.locator("input[name=title]").fill("Proyecto de prueba en navegador");
     await click("Crear proyecto");
     await click("Preguntas e hipótesis");
     await fill("Contenido", "¿Qué cambia al comparar funciones?");

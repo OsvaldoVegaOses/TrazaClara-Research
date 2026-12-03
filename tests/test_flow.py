@@ -3,26 +3,30 @@ import tempfile
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from pilot import seed
-from orchestrator import ResearchOrchestrator
+from orchestrator import ProviderResult, ResearchOrchestrator, Simulation
 from research import Problem, Research
 from server import create_server
+from vee001 import EVENT, PROJECT, load_vee001
 
 USERS = {"investigadora": "synthetic-test-token-" + "a" * 32,
          "externo": "synthetic-test-token-" + "b" * 32}
 
 
 class HTTPFixture:
+    adapter = None
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "research.sqlite3"
         self.research = Research(self.path)
-        self.server = create_server(self.research, USERS, 0)
+        self.server = create_server(self.research, USERS, 0, adapter=self.adapter)
         self.thread = threading.Thread(target=self.server.serve_forever)
         self.thread.start()
         self.addCleanup(self.stop)
@@ -57,6 +61,21 @@ class HTTPFixture:
 
 
 class Flow(HTTPFixture, unittest.TestCase):
+    def test_public_bibliographic_pilot_idempotent_and_pending(self):
+        event = load_vee001(self.research, "investigadora")
+        self.assertEqual(event, load_vee001(self.research, "investigadora"))
+        project = self.api("/api/projects/" + PROJECT)
+        refs = [ref for ref in event["refs"] if ref["kind"] == "fragment"]
+        self.assertEqual((event["id"], event["state"], event["origin"]), (EVENT, "proposed", "bibliographic_pilot"))
+        self.assertEqual(len(refs), 3)
+        self.assertTrue(all(ref["provenance"] == "external_verified" and not ref["simulation"] for ref in refs))
+        self.assertEqual(len(project["links"]), 3)
+        self.assertFalse(any(row.get("event") == EVENT for row in project["decisions"]))
+        self.assertEqual([ref["kind"] for ref in event["counterevidence"]], ["fragment"])
+        with self.assertRaises(HTTPError) as error:
+            self.api(f"/api/projects/{PROJECT}", actor="externo")
+        self.assertEqual(error.exception.code, 404)
+
     def test_concurrent_decisions_have_one_authorized_result(self):
         concept = self.obj("concept", "Estado anterior")
         event = self.event(target=concept)
@@ -75,7 +94,7 @@ class Flow(HTTPFixture, unittest.TestCase):
         self.assertEqual(len(state["decisions"]), 1)
 
     def test_invalid_agent_output_retries_and_stops(self):
-        class InvalidAdapter:
+        class InvalidAdapter(Simulation):
             def propose(self, *_):
                 return {"requires_human_review": False}
 
@@ -83,10 +102,11 @@ class Flow(HTTPFixture, unittest.TestCase):
         orchestrator = ResearchOrchestrator(self.research, InvalidAdapter())
         with self.research.transaction() as db:
             task = orchestrator.enqueue(db, self.project, "investigadora", reflection)
-            for expected in ("retry", "retry", "failed"):
-                result = orchestrator.run(db, self.project, "investigadora", task["id"], True)
-                self.assertEqual(result["state"], expected)
-            self.assertEqual(orchestrator.run(db, self.project, "investigadora", task["id"], True), result)
+        for expected in ("retry", "retry", "failed"):
+            result = orchestrator.run(self.project, "investigadora", task["id"], True)
+            self.assertEqual(result["state"], expected)
+        self.assertEqual(orchestrator.run(self.project, "investigadora", task["id"], True), result)
+        with self.research.transaction(write=False) as db:
             self.assertEqual(self.research.rows(db, "events", self.project), [])
             self.assertEqual(self.research.rows(db, "runs", self.project), [])
 
@@ -163,7 +183,7 @@ class Flow(HTTPFixture, unittest.TestCase):
         event = self.review(self.event(), "reformulate")
         event = self.review(event, "resubmit", transformation="Nueva versión", argument="Razón revisada")
         self.assertEqual(self.review(event, "reject")["state"], "rejected")
-        item = self.obj("reflection", "corta")
+        item = self.obj("question", "corta")
         task = self.api(self.base + "/objects/" + item["id"] + "/queue", {})
         self.assertEqual(task["state"], "abstained")
 
@@ -175,6 +195,85 @@ class Flow(HTTPFixture, unittest.TestCase):
         self.assertTrue(all(e["state"] == "proposed" for e in data["events"]))
         self.assertEqual(len(data["objects"]), 9)
         self.assertEqual(len({o["id"] for o in data["operations"]}), 4)
+
+
+class SlowAdapter(Simulation):
+    def __init__(self):
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.calls = 0
+
+    def propose(self, *args):
+        self.calls += 1
+        self.entered.set()
+        if not self.release.wait(10):
+            raise RuntimeError("La prueba no liberó el adaptador.")
+        return super().propose(*args)
+
+
+class Execution(HTTPFixture, unittest.TestCase):
+    def setUp(self):
+        self.adapter = SlowAdapter()
+        super().setUp()
+
+    def test_external_call_does_not_block_http_and_duplicate_is_fenced(self):
+        item = self.obj("reflection", "¿Quién puede fracasar?")
+        task = self.api(self.base + "/objects/" + item["id"] + "/queue", {})
+        self.assertEqual(task["state"], "queued")
+        route = self.base + "/tasks/" + task["id"] + "/run"
+        with ThreadPoolExecutor(max_workers=1) as workers:
+            first = workers.submit(self.api, route, {"propose": True})
+            try:
+                self.assertTrue(self.adapter.entered.wait(4))
+                self.assertEqual(self.api(route, {"propose": True})["state"], "running")
+                self.assertEqual(self.api(self.base)["project"]["id"], self.project)
+                self.obj("question", "Una escritura en paralelo")
+            finally:
+                self.adapter.release.set()
+            run = first.result(timeout=5)
+        self.assertEqual(self.api(route, {"propose": True}), run)
+        self.assertEqual(self.adapter.calls, 1)
+        self.assertEqual(len(self.api(self.base)["events"]), 1)
+
+    def test_reservation_recovery_and_late_result(self):
+        o = ResearchOrchestrator(self.research)
+        item = self.obj("reflection", "Reflexión de recuperación")
+        ident = item["id"] + "-1"
+        o.lease = timedelta(seconds=-1)
+        with self.research.transaction() as db:
+            expired, _ = o.reserve(db, self.project, "investigadora", ident, True)
+        restored = ResearchOrchestrator(Research(self.path))
+        run = restored.run(self.project, "investigadora", ident, False)
+        self.assertEqual(len(run["events"]), 1)
+        with self.research.transaction() as db:
+            late = restored.finish(db, self.project, "investigadora", ident,
+                                   expired["reservation"]["run_id"], None, "provider_error")
+        self.assertEqual(late, run)
+        self.assertEqual(len(self.api(self.base)["runs"]), 1)
+
+    def test_real_metadata_and_no_automatic_replay_after_ambiguous_interruption(self):
+        class FixtureAdapter(Simulation):
+            mode = "real"
+            provider = "fixture"
+            model = "fixture-model"
+
+            def propose(self, *args):
+                return ProviderResult(super().propose(*args), usage={"input_tokens": 12}, cost=None)
+
+        o = ResearchOrchestrator(self.research, FixtureAdapter())
+        item = self.obj("reflection", "Reflexión para metadatos del adaptador")
+        run = o.run(self.project, "investigadora", item["id"] + "-1", True)
+        self.assertEqual((run["mode"], run["provider"], run["contract_version"]), ("real", "fixture", 1))
+        self.assertEqual(run["usage"], {"input_tokens": 12})
+        self.assertIsNone(run["cost"])
+        item = self.obj("reflection", "Reflexión para una interrupción incierta")
+        ident = item["id"] + "-1"
+        o.lease = timedelta(seconds=-1)
+        with self.research.transaction() as db:
+            o.reserve(db, self.project, "investigadora", ident, True)
+        result = o.run(self.project, "investigadora", ident, True)
+        self.assertEqual((result["state"], result["attempts"]), ("review_required", 1))
+        self.assertEqual(len(self.api(self.base)["runs"]), 1)
 
 
 if __name__ == "__main__":

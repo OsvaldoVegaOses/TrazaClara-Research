@@ -1,3 +1,6 @@
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
 from evidence import mapping, options
 from research import ADVANCES, KINDS, ORIGINAL, RELATIONS, Problem, new_id, notes, required
 from operations import AGENT_OPERATIONS, Operations
@@ -12,6 +15,8 @@ AGENTS = {
 
 
 class Simulation:
+    mode = "simulation"
+    provider = "local"
     model = "simulated-v1"
 
     def propose(self, agent, subject, refs):
@@ -25,10 +30,25 @@ class Simulation:
                     requires_human_review=True)
 
 
+@dataclass(frozen=True)
+class ProviderResult:
+    output: dict
+    usage: dict | None = None
+    cost: float | None = None
+
+
 class ResearchOrchestrator:
+    max_attempts = 3
+    lease = timedelta(minutes=2)
+
     def __init__(self, research, adapter=None):
         self.research = research
         self.adapter = adapter or Simulation()
+        self.mode = self.adapter.mode
+        if self.mode not in {"simulation", "real"}:
+            raise ValueError("Indique el modo efectivo del adaptador.")
+        self.provider = required(self.adapter.provider)
+        self.model = required(self.adapter.model)
 
     def recommend_operation(self, db, project, actor, data):
         return Operations(self.research).recommend(db, project, actor, data)
@@ -59,7 +79,7 @@ class ResearchOrchestrator:
         }
         result = r.put(db, "runs", project, "agent:integrator", dict(
             run_id=run_id, agent_id="integrator", task_id=None, project_id=project, mode="simulation",
-            model="simulated-v1", instruction_version=1, cost=0,
+            provider="local", model="simulated-v1", instruction_version=1, contract_version=1, cost=0,
             source_refs=[entry["ref"] for entry in case["inputs"]], proposed_objects=[],
             proposed_relationships=[], proposed_knowledge_events=[], counterevidence=[],
             uncertainties=["Pertinencia, comparabilidad y resultados científicos pendientes de decisión humana."],
@@ -106,7 +126,7 @@ class ResearchOrchestrator:
                         limitations=["Simulación sin resultados empíricos."], details=details)), agent_run=run_id)
         r.put(db, "runs", project, agent_actor, dict(
             run_id=run_id, agent_id=agent, task_id=None, project_id=project, mode="simulation",
-            model="simulated-v1", instruction_version=1, cost=0, source_refs=refs,
+            provider="local", model="simulated-v1", instruction_version=1, contract_version=1, cost=0, source_refs=refs,
             proposed_objects=[], proposed_relationships=[], proposed_knowledge_events=[], counterevidence=[],
             uncertainties=["Interpretación y pertinencia por revisar."],
             limitations=["Simulación sin resultados empíricos."], recommended_next_actions=["Revisar la operación."],
@@ -123,44 +143,105 @@ class ResearchOrchestrator:
             pass
         duplicate = any(item["id"] != subject["id"] and item["kind"] == subject["kind"]
                         and item["text"] == subject["text"] for item in r.latest(db, "objects", project))
-        state = "queued" if agent and len(subject["text"]) >= 20 and not duplicate else "abstained"
+        reason = "unsupported_kind" if not agent else "exact_duplicate" if duplicate else "eligible_for_review"
+        state = "abstained" if not agent or duplicate else "queued"
         task = r.put(db, "tasks", project, actor, dict(
             subject=subject["id"], subject_version=subject["version"], agent=agent,
-            state=state, attempts=0, dependency=None), ident)
-        r.audit(db, project, actor, "orchestrator." + state, task=ident)
+            state=state, reason=reason, attempts=0, dependency=None), ident)
+        r.audit(db, project, actor, "orchestrator." + state, task=ident, reason=reason)
         return task
 
-    def run(self, db, project, actor, ident, create_event):
+    def run(self, project, actor, ident, create_event):
+        r = self.research
+        with r.transaction() as db:
+            r.access(db, project, actor)
+            task, subject = self.reserve(db, project, actor, ident, create_event)
+        if subject is None:
+            return task
+        reservation = task["reservation"]
+        try:
+            raw = self.adapter.propose(task["agent"], subject, reservation["context"])
+        except Exception:
+            raw, error = None, "provider_error"
+        else:
+            error = None
+        with r.transaction() as db:
+            r.access(db, project, actor)
+            return self.finish(db, project, actor, ident, reservation["run_id"], raw, error)
+
+    def reserve(self, db, project, actor, ident, create_event):
+        r = self.research
+        task = r.get(db, "tasks", project, ident)
+        if task["state"] == "completed":
+            return r.get(db, "runs", project, ident), None
+        now = datetime.now(timezone.utc)
+        if task["state"] == "running":
+            previous = task["reservation"]
+            if datetime.fromisoformat(previous["expires"]) > now:
+                return task, None
+            r.audit(db, project, actor, "agent.interrupted", task=ident, run=previous["run_id"])
+            if previous["mode"] == "real" or task["attempts"] >= self.max_attempts:
+                task["state"] = "review_required" if previous["mode"] == "real" else "failed"
+                task["error"] = "lease_expired"
+                return r.put(db, "tasks", project, actor, task, ident, task["version"] + 1), None
+        elif task["state"] not in {"queued", "retry"}:
+            return task, None
+        previous = task.get("reservation")
+        if previous:
+            if (previous["mode"], previous["provider"], previous["model"]) != (self.mode, self.provider, self.model):
+                raise Problem("Recupere esta tarea con el adaptador que inició la ejecución.", 409)
+            create_event = previous["create_event"]
+        subject = r.get(db, "objects", project, task["subject"], task["subject_version"])
+        task.update(state="running", attempts=task["attempts"] + 1, error=None, reservation=dict(
+            run_id=new_id(), expires=(now + self.lease).isoformat(), create_event=create_event,
+            provider=self.provider, model=self.model, mode=self.mode, contract_version=1,
+            context=r.references(db, project, [subject])))
+        r.audit(db, project, actor, "agent.reserved", task=ident, run=task["reservation"]["run_id"])
+        return r.put(db, "tasks", project, actor, task, ident, task["version"] + 1), subject
+
+    def finish(self, db, project, actor, ident, run_id, raw, error):
         r = self.research
         task = r.get(db, "tasks", project, ident)
         if task["state"] == "completed":
             return r.get(db, "runs", project, ident)
-        if task["state"] not in {"queued", "retry"}:
+        reservation = task.get("reservation", {})
+        if task["state"] != "running" or reservation.get("run_id") != run_id:
             return task
-        subject = r.get(db, "objects", project, task["subject"], task["subject_version"])
         agent = task["agent"]
-        run_id = new_id()
-        task["attempts"] += 1
+        run = None
         db.execute("SAVEPOINT agent_result")
         try:
-            refs = r.references(db, project, [subject])
-            raw = self.adapter.propose(agent, subject, refs)
-            output = self.validate_output(db, project, raw)
-            proposals = output["proposed_knowledge_events"]
+            if error:
+                raise Problem("El proveedor no devolvió un resultado.")
+            result = raw if isinstance(raw, ProviderResult) else ProviderResult(raw)
+            usage, cost = result.usage, result.cost
+            if usage is not None and (not isinstance(usage, dict) or any(
+                key not in {"input_tokens", "output_tokens", "total_tokens"} or type(value) is not int or value < 0
+                for key, value in usage.items()
+            )):
+                raise Problem("Consumo del proveedor inválido.")
+            if cost is not None and (type(cost) not in {int, float} or not 0 <= cost < float("inf")):
+                raise Problem("Costo del proveedor inválido.")
+            output = self.validate_output(db, project, result.output, reservation["context"])
             events = []
-            if create_event:
-                for proposal in proposals:
+            if reservation["create_event"]:
+                for proposal in output["proposed_knowledge_events"]:
                     event = r.event(db, project, f"agent:{agent}", dict(
-                        proposal, origin="simulation", operation=run_id))
+                        proposal, origin=reservation["mode"], operation=run_id))
                     events.append(event["id"])
             run = r.put(db, "runs", project, f"agent:{agent}", dict(
                 **output, run_id=run_id, agent_id=agent, task_id=ident, project_id=project,
-                mode="simulation", instruction_version=1, model=self.adapter.model, cost=0, events=events), ident)
-        except Exception:
+                mode=reservation["mode"], provider=reservation["provider"], model=reservation["model"],
+                contract_version=reservation["contract_version"], context=reservation["context"],
+                instruction_version=1, usage=usage, cost=0 if reservation["mode"] == "simulation" else cost,
+                events=events), ident)
+        except Problem:
             db.execute("ROLLBACK TO agent_result")
-            task["state"] = "failed" if task["attempts"] >= 3 else "retry"
-            run = None
-            r.audit(db, project, actor, "agent.failed", task=ident, attempt=task["attempts"])
+            task["state"] = ("review_required" if reservation["mode"] == "real" else
+                             "failed" if task["attempts"] >= self.max_attempts else "retry")
+            task["error"] = error or "invalid_output"
+            r.audit(db, project, actor, "agent.failed", task=ident, run=run_id,
+                    attempt=task["attempts"], error=task["error"])
         else:
             task["state"] = "completed"
             r.audit(db, project, actor, "agent.completed", task=ident, run=run_id)
@@ -168,13 +249,17 @@ class ResearchOrchestrator:
         updated = r.put(db, "tasks", project, actor, task, ident, task["version"] + 1)
         return run if run else updated
 
-    def validate_output(self, db, project, raw):
+    def validate_output(self, db, project, raw, context):
         data = mapping(raw)
         if data.get("requires_human_review") is not True:
             raise Problem("La salida del agente requiere revisión humana.")
 
         def references(items):
-            return self.research.references(db, project, items)
+            refs = self.research.references(db, project, items)
+            allowed = {(ref["id"], ref["version"]) for ref in context}
+            if any((ref["id"], ref["version"]) not in allowed for ref in refs):
+                raise Problem("Una referencia del agente queda fuera de su contexto autorizado.")
+            return refs
 
         def entries(key):
             items = data.get(key)

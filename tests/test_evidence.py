@@ -10,6 +10,48 @@ from research import Research
 
 
 class EvidenceFlow(test_flow.HTTPFixture, unittest.TestCase):
+    def test_unclassified_and_indirect_simulations_cannot_back_empirical_links(self):
+        claim = self.obj("claim", "Afirmación de prueba.")
+        source = self.obj("source", "Referencia bibliográfica sin clasificar.")
+        reflection = self.obj("reflection", "¿Qué conviene comparar?")
+        task = reflection["id"] + "-1"
+        run = self.api(f"{self.base}/tasks/{task}/run", {"propose": True})
+        event = self.api(self.base)["events"][-1]
+        self.assertEqual(run["events"], [event["id"]])
+        origin = self.review(event, "accept")["after"]
+        reading = self.obj("memo", "Derivación intermedia.", refs=[origin])
+        evidence = dict(functions=["corroborative"], basis=["empirical"], method="Lectura",
+                        scope="Caso", justification="Intento de respaldo.")
+        observed = dict(level="research_record", natures=["observational"])
+        derivative = self.obj("observation", "Derivación adicional.", refs=[reading], classification=observed)
+        self.assertTrue(derivative["simulation_in_foundation"])
+        for item in (source, derivative):
+            with self.assertRaises(HTTPError) as error:
+                self.api(self.base + "/links", dict(kind="supports", left=item, right=claim, evidence=evidence))
+            self.assertEqual(error.exception.code, 400)
+        uncertain = self.api(self.base + "/links", dict(kind="supports", left=source, right=claim,
+                             evidence=dict(evidence, basis=["undetermined"])))
+        self.assertEqual(uncertain["evidence"]["basis"], ["undetermined"])
+
+    def test_vigency_and_controversy_keep_the_history(self):
+        incorporated = self.review(self.event(kind="claim"), "accept")
+        claim = incorporated["after"]
+        origin = self.obj("observation", "Observación en sentido contrario.")
+        evidence = dict(functions=["contradictory"], basis=["undetermined"], method="Contraste",
+                        scope="Caso", justification="La interpretación tiene una alternativa.")
+        self.api(self.base + "/links", dict(kind="contradicts", left=origin, right=claim, evidence=evidence))
+
+        def status():
+            return next(row for row in self.api(self.base)["object_status"] if row["id"] == claim["id"])
+
+        self.assertEqual(status()["status"], "authorized")
+        self.assertTrue(status()["contested"])
+        superseded = self.review(incorporated, "supersede")
+        self.assertEqual(status()["status"], "superseded")
+        self.assertEqual(status()["decision"], superseded["decision"])
+        self.assertEqual(status()["incorporation_decision"], incorporated["decision"])
+        self.assertIn(claim, self.api(self.base)["objects"])
+
     def test_evidence_identity_and_relation_history(self):
         actor_record = self.obj("reflection", "Testimonio sintético de prueba.",
                                 classification=dict(level="actor_interpretation",

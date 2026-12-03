@@ -11,14 +11,15 @@ from operations import CATALOG, Operations
 from orchestrator import ResearchOrchestrator
 from pilot import seed
 from research import Problem, Research
+from vee001 import load_vee001
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
 
 
-def create_server(research, users, port=8765):
-    orchestrator = ResearchOrchestrator(research)
+def create_server(research, users, port=8765, *, adapter=None):
+    orchestrator = ResearchOrchestrator(research, adapter)
     evidence = Evidence(research)
     operations = Operations(research)
 
@@ -51,10 +52,12 @@ def create_server(research, users, port=8765):
             r.access(db, project, actor)
             tail = parts[4:]
             if reading and not tail:
-                return dict(project=r.get(db, "projects", project, project), catalog=list(CATALOG.values()), **{
+                data = {
                     table: r.rows(db, table, project)
                     for table in ("objects", "events", "links", "decisions", "activity", "runs", "tasks",
-                                  "profiles", "assessments", "triangulations", "operations")})
+                                  "profiles", "assessments", "triangulations", "operations")}
+                return dict(project=r.get(db, "projects", project, project), catalog=list(CATALOG.values()),
+                            object_status=r.object_status(data["objects"], data["events"], data["links"]), **data)
             if reading and len(tail) == 3 and tail[0] == "objects" and tail[2] == "lineage":
                 return operations.lineage(db, project, tail[1])
             if not reading:
@@ -97,8 +100,6 @@ def create_server(research, users, port=8765):
                     return r.review(db, project, actor, tail[1], data, human=True)
                 if len(tail) == 3 and tail[0] == "objects" and tail[2] == "queue":
                     return orchestrator.enqueue(db, project, actor, r.get(db, "objects", project, tail[1]))
-                if len(tail) == 3 and tail[0] == "tasks" and tail[2] == "run":
-                    return orchestrator.run(db, project, actor, tail[1], data.get("propose") is True)
             raise Problem("Ruta inexistente.", 404)
 
         def handle_request(self):
@@ -120,8 +121,13 @@ def create_server(research, users, port=8765):
                 data = json.loads(self.rfile.read(size))
                 if not isinstance(data, dict):
                     raise Problem("Se requiere un objeto JSON.")
-            with research.transaction() as db:
-                result = self.route(db, actor, path.rstrip("/").split("/"), data)
+            parts = path.rstrip("/").split("/")
+            if (self.command == "POST" and len(parts) == 7 and parts[:3] == ["", "api", "projects"]
+                    and parts[4] == "tasks" and parts[6] == "run"):
+                result = orchestrator.run(parts[3], actor, parts[5], data.get("propose") is True)
+            else:
+                with research.transaction(write=self.command == "POST") as db:
+                    result = self.route(db, actor, parts, data)
             self.send(200, json.dumps(result, ensure_ascii=False).encode())
 
         def dispatch(self):
@@ -141,6 +147,8 @@ def create_server(research, users, port=8765):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--seed", action="store_true")
+    parser.add_argument("--seed-vee", action="store_true",
+                        help="Carga la propuesta bibliográfica VEE-001 para revisión humana.")
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
     users = json.loads(os.getenv("TRAZACLARA_USERS", "{}"))
@@ -152,7 +160,9 @@ def main():
                          for name, token in users.items()) or len(set(users.values())) != len(users)):
         parser.error("Configure identidades humanas con tokens distintos de 32 caracteres como mínimo.")
     research = Research(os.getenv("TRAZACLARA_DB", str(ROOT / "trazaclara.sqlite3")))
-    if args.seed:
+    if args.seed_vee:
+        load_vee001(research, next(iter(users)))
+    elif args.seed:
         seed(research, next(iter(users)))
     with create_server(research, users, args.port) as server:
         print(f"TrazaClara Research · http://127.0.0.1:{server.server_port}", flush=True)

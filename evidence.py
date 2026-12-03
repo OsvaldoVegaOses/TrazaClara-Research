@@ -2,6 +2,8 @@ from research import Problem, notes, required
 
 LEVELS = set("event experience actor_interpretation research_record analytical_interpretation theoretical_construction scientific_claim normative_judgment".split())
 NATURES = set("observational testimonial discursive documentary statistical material_territorial bibliographic theoretical_argumentative".split())
+EMPIRICAL_NATURES = NATURES - {"bibliographic", "theoretical_argumentative"}
+EMPIRICAL_LEVELS = {"event", "experience", "actor_interpretation", "research_record"}
 FUNCTIONS = set("descriptive interpretive contextual corroborative explanatory contradictory problematizing".split())
 DIMENSIONS = set("descriptive interpretive theoretical generalization normative causal".split())
 MODALITIES = {"TR01", "TR02", "TR03", "TR04"}
@@ -50,8 +52,10 @@ def relationship(r, db, project, value, left, right):
     if any(b in {"empirical", "mixed"} for b in evidential_basis):
         if left["simulation"]:
             raise Problem("Una producción simulada carece de valor como evidencia empírica.")
-        if natures == {"theoretical_argumentative"}:
-            raise Problem("La fundamentación teórica requiere insumos empíricos para declarar una base empírica o mixta.")
+        if (item["kind"] not in {"reflection", "fragment", "observation"}
+                or item.get("classification", {}).get("level") not in EMPIRICAL_LEVELS
+                or not natures.intersection(EMPIRICAL_NATURES)):
+            raise Problem("Identifique un registro empírico clasificado y su alcance, o declare una base indeterminada.")
     return dict(functions=options(data.get("functions", []), FUNCTIONS, needed=True),
                 basis=evidential_basis, justification=required(data.get("justification")),
                 method=required(data.get("method")), scope=required(data.get("scope")),

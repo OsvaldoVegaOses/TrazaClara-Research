@@ -74,10 +74,12 @@ class Research:
                 db.execute("PRAGMA user_version=3")
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, write=True):
         db = sqlite3.connect(self.path, timeout=10)
         try:
-            db.execute("BEGIN IMMEDIATE")
+            if not write:
+                db.execute("PRAGMA query_only=ON")
+            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield db
             db.commit()
         except BaseException:
@@ -136,9 +138,42 @@ class Research:
             item = self.get(db, "objects", project, required(ref.get("id")), ref["version"])
             result.append(dict(id=item["id"], version=item["version"], kind=item["kind"],
                                provenance=item["provenance"],
-                               simulation=item.get("proposed_origin") == "simulation"
-                               or item.get("simulation_in_foundation", False)))
+                               simulation=self.has_simulation(db, project, [item])))
         return result
+
+    def has_simulation(self, db, project, objects, operations=(), *, derivations=None):
+        if derivations is None:
+            derivations = {}
+            for link in self.latest(db, "links", project):
+                if link["kind"] == "derives_from" and link["state"] != "rejected":
+                    left, right = link["left"], link["right"]
+                    derivations.setdefault((left["id"], left["version"]), []).append(right)
+        pending = [("objects", ref) for ref in objects] + [("operations", ref) for ref in operations]
+        visited = set()
+        while pending:
+            table, ref = pending.pop()
+            key = (table, ref["id"], ref["version"])
+            if key in visited:
+                continue
+            visited.add(key)
+            row = self.get(db, table, project, ref["id"], ref["version"])
+            if table == "operations":
+                if row["origin"] == "simulation":
+                    return True
+                pending.extend(("objects", item) for item in row["inputs"])
+                pending.extend(("operations", item) for item in row["parents"])
+                continue
+            if row.get("proposed_origin") == "simulation" or row.get("simulation_in_foundation"):
+                return True
+            dependencies = row.get("classification", {}).get("provenance", {}).get("dependencies", [])
+            pending.extend(("objects", item) for item in row["refs"] + dependencies
+                           + derivations.get((row["id"], row["version"]), []))
+            if row.get("knowledge_event"):
+                event = self.get(db, "events", project, row["knowledge_event"])
+                pending.extend(("operations", item) for item in event.get("operations", []))
+                if event.get("target"):
+                    pending.append(("objects", event["target"]))
+        return False
 
     def object(self, db, project, actor, data):
         from evidence import classification
@@ -175,11 +210,14 @@ class Research:
             version = previous["version"] + 1
         profile = (classification(self, db, project, data["classification"]) if "classification" in data
                    else previous.get("classification", {}))
+        dependencies = profile.get("provenance", {}).get("dependencies", [])
         item = self.put(db, "objects", project, actor, dict(
             kind=kind, text=content, refs=refs, provenance=provenance,
-            state="original" if kind in ORIGINAL else "working", mode="exploratory",
+            state="original" if kind in ORIGINAL else "exploratory", mode="exploratory",
             verification=verification, limitations=notes(data.get("limitations", [])),
-            classification=profile), ident, version)
+            classification=profile,
+            simulation_in_foundation=self.has_simulation(db, project, refs + dependencies
+                                                         + ([previous] if previous else []))), ident, version)
         trigger = {"source": "source.registered", "fragment": "source.fragmented",
                    "hypothesis": "hypothesis.proposed", "controversy": "controversy.opened",
                    "reflection": "reflection.created"}.get(kind, "object.recorded")
@@ -210,6 +248,30 @@ class Research:
     def latest(self, db, table, project):
         return list({row["id"]: row for row in self.rows(db, table, project)}.values())
 
+    def object_status(self, objects, events, links):
+        current = {row["id"]: row["version"] for row in objects}
+        event_by_id = {row["id"]: row for row in events}
+        incorporations = {row["id"]: row["decision"] for row in events if row["state"] == "incorporated"}
+        disputed = set()
+        for link in {row["id"]: row for row in links}.values():
+            if link["kind"] == "contradicts" and link["state"] != "rejected":
+                disputed.add((link["right"]["id"], link["right"]["version"]))
+        result = []
+        for obj in objects:
+            event = event_by_id.get(obj.get("knowledge_event"))
+            if obj["version"] != current[obj["id"]] or (event and event["state"] == "superseded"):
+                status = "superseded"
+            elif event and event["state"] == "incorporated":
+                status = "authorized"
+            else:
+                status = "original" if obj["state"] == "original" else "exploratory"
+            result.append(dict(id=obj["id"], version=obj["version"], status=status,
+                               contested=(obj["id"], obj["version"]) in disputed,
+                               event=event["id"] if event else None,
+                               decision=event.get("decision") if event else None,
+                               incorporation_decision=incorporations.get(obj.get("knowledge_event"))))
+        return result
+
     def event(self, db, project, actor, data, ident=None):
         from operations import Operations
 
@@ -233,8 +295,7 @@ class Research:
             argument=required(data.get("argument")), refs=refs, counterevidence=counter,
             before=before, target=target, kind=kind, state="proposed", origin=data.get("origin", "human"),
             operation=data.get("operation"), operations=operations,
-            simulation_in_foundation=any(ref["origin"] == "simulation" for ref in operations)
-            or any(ref["simulation"] for ref in refs),
+            simulation_in_foundation=self.has_simulation(db, project, refs + ([target] if target else []), operations),
             mode="formal" if data.get("mode") == "formal" else "exploratory",
             limitations=notes(data.get("limitations", [])),
             consequences=required(data["consequences"]) if data.get("consequences") else "",
@@ -266,6 +327,8 @@ class Research:
             target = event["target"]
             if target and self.get(db, "objects", project, target["id"])["version"] != target["version"]:
                 raise Problem("El objeto cambió. Reformule la propuesta.", 409)
+            if event.get("mode") == "formal" and event["state"] != "in_review":
+                raise Problem("Abra la revisión del evento antes de su incorporación formal.", 409)
             if event.get("mode") == "formal" and any(
                 self.get(db, "operations", project, ref["id"])["state"] != "reviewed"
                 or self.get(db, "operations", project, ref["id"], ref["version"])["mode"] != "formal"
@@ -281,8 +344,10 @@ class Research:
             if any(ref["definition"] == "OP08" for ref in foundations):
                 classification = dict(classification, level="analytical_interpretation",
                                       natures=classification.get("natures", []))
+            event["simulation_in_foundation"] = event.get("simulation_in_foundation", False) or self.has_simulation(
+                db, project, event["refs"] + ([target] if target else []), foundations)
             event["after"] = self.put(db, "objects", project, actor, dict(
-                kind=event["kind"], text=event["transformation"], state="working",
+                kind=event["kind"], text=event["transformation"], state="authorized",
                 provenance="internal", limitations=event["limitations"], refs=event["refs"],
                 knowledge_event=ident, proposed_origin=event["origin"], mode=event.get("mode", "exploratory"),
                 simulation_in_foundation=event.get("simulation_in_foundation", False),
@@ -329,6 +394,11 @@ class Research:
         action = required(data.get("action"))
         if action not in {"accept", "reject"}:
             raise Problem("Decisión inválida.")
+        if action == "accept" and link.get("evidence"):
+            from evidence import relationship
+
+            left, right = self.references(db, project, [link["left"], link["right"]])
+            relationship(self, db, project, link["evidence"], left, right)
         link.update(state="accepted" if action == "accept" else "rejected",
                     reason=required(data.get("reason")))
         result = self.put(db, "links", project, actor, link, ident, link["version"] + 1)

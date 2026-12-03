@@ -163,6 +163,30 @@ function card(parent, title, detail) {
   return node;
 }
 
+function showBibliographicPassages(parent, refs) {
+  const objects = new Map(state.objects.map(row => [row.id + ":" + row.version, row]));
+  for (const ref of refs.filter(ref => ref.kind === "fragment")) {
+    const fragment = objects.get(ref.id + ":" + ref.version);
+    if (!fragment) continue;
+    const passage = element("details");
+    passage.append(element("summary", fragment.text.split("\n", 1)[0]), element("p", fragment.text));
+    for (const origin of fragment.refs.filter(item => item.kind === "source")) {
+      const source = objects.get(origin.id + ":" + origin.version);
+      if (!source) continue;
+      const [citation, url] = source.text.split("\n");
+      passage.append(element("p", citation));
+      if (url && /^https:\/\//i.test(url)) {
+        const link = element("a", "Abrir documento consultado");
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        passage.append(link);
+      }
+    }
+    parent.append(passage);
+  }
+}
+
 function objectChoices(objects) {
   return Object.fromEntries(objects.map(o => [o.id, kinds[o.kind] + " · " + o.text.slice(0, 85)]));
 }
@@ -364,6 +388,7 @@ function render() {
   const objects = latest(state.objects);
   const events = latest(state.events);
   const tasks = latest(state.tasks);
+  const status = new Map(state.object_status.map(item => [item.id + ":" + item.version, item]));
   if (tab === "Escritorio") {
     card(view, "Avance operativo", tasks.filter(t => t.state === "completed").length + " tareas completadas.");
     card(view, "Madurez metodológica", objects.filter(o => o.kind === "question" || o.kind === "hypothesis")
@@ -397,7 +422,9 @@ function render() {
     for (const event of events) {
       const detail = card(view, event.title, [
         event.id + " · " + states[event.state] + " · Versión " + event.version,
-        event.origin === "simulation" ? "Propuesta simulada" : event.origin === "triangulation"
+        event.origin === "bibliographic_pilot" ? "Piloto bibliográfico asistido"
+          : event.origin === "simulation" ? "Propuesta simulada" : event.origin === "real"
+          ? "Propuesta de IA" : event.origin === "triangulation"
           ? "Propuesta derivada de triangulación" : "Propuesta humana",
         event.simulation_in_foundation ? "Incluye operaciones o insumos simulados" : "",
         "Estado anterior: " + (event.before?.text || "Objeto nuevo"),
@@ -406,8 +433,11 @@ function render() {
         ...event.refs.map(ref => "Referencia: " + ref.id + " v" + ref.version + " · " + ref.provenance),
         ...event.counterevidence.map(ref => "Contraevidencia: " + ref.id + " v" + ref.version)
       ].join("\n"));
+      if (event.origin === "bibliographic_pilot") showBibliographicPassages(detail, event.refs);
       if (review[event.state]) {
-        const fields = [["action","Decisión",Object.fromEntries(review[event.state].map(a => [a,actions[a]]))],
+        const available = review[event.state].filter(a =>
+          a !== "accept" || event.mode !== "formal" || event.state === "in_review");
+        const fields = [["action","Decisión",Object.fromEntries(available.map(a => [a,actions[a]]))],
           ["reason","Motivo"]];
         if (event.state === "reformulation") fields.push(["transformation","Transformación revisada"],
           ["argument","Fundamentación revisada"]);
@@ -431,10 +461,11 @@ function render() {
   if (tab === "Orquestador") {
     for (const task of tasks) {
       const detail = card(view, task.agent || "Sin agente", task.state + " · " + task.attempts + " intentos");
-      if (["queued","retry"].includes(task.state)) detail.append(
-        button("Ejecutar simulación", () => save("tasks/" + task.id + "/run", {propose:true})));
+      if (["queued","retry","running"].includes(task.state)) detail.append(
+        button(task.state === "running" ? "Consultar o recuperar ejecución" : "Ejecutar simulación",
+          () => save("tasks/" + task.id + "/run", {propose:true})));
     }
-    for (const run of state.runs) card(view, run.agent_id + " · Simulación",
+    for (const run of state.runs) card(view, run.agent_id + (run.mode === "real" ? " · IA" : " · Simulación"),
       run.model + " · " + run.uncertainties.join(" · "));
     for (const activity of [...state.activity].reverse())
       card(view, activity.kind, activity.actor + " · " + activity.date);
@@ -493,8 +524,11 @@ function render() {
   }
   for (const item of objects.filter(o => selected.includes(o.kind))) {
     const detail = card(view, kinds[item.kind], item.text);
-    detail.append(element("small", "v" + item.version + " · " + (item.state === "original" ? "Registro original"
-      : item.knowledge_event ? "Conocimiento de trabajo autorizado" : "Registro exploratorio") + " · " + item.provenance));
+    const current = status.get(item.id + ":" + item.version);
+    const wording = {original:"Registro original", authorized:"Conocimiento de trabajo autorizado",
+      superseded:"Versión superada", exploratory:"Registro exploratorio"};
+    detail.append(element("small", "v" + item.version + " · " + wording[current.status]
+      + (current.contested ? " · Controvertido" : "") + " · " + item.provenance));
     if (item.proposed_origin === "simulation" || item.simulation_in_foundation)
       detail.append(element("p", "Procedencia simulada. Uso exploratorio."));
     if (item.classification?.level) detail.append(element("p", levels[item.classification.level]

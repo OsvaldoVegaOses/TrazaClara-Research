@@ -278,6 +278,8 @@ class Operations:
                 links[link["id"]] = link
         controversies = [row for row in r.latest(db, "objects", project) if row["kind"] == "controversy" and
                          any((ref["id"], ref["version"]) in objects for ref in row["refs"])]
-        return dict(current=current, objects=list(objects.values()), operations=list(operations.values()),
+        status = r.object_status([row for row in objects.values() if row["id"] == ident],
+                                 list(events.values()), list(links.values()))
+        return dict(current=current, object_status=status, objects=list(objects.values()), operations=list(operations.values()),
                     events=list(events.values()), decisions=list(decisions.values()), links=list(links.values()),
                     controversies=controversies)

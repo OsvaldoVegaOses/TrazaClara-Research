@@ -84,6 +84,10 @@ class OperationFlow(HTTPFixture, unittest.TestCase):
         with self.assertRaises(HTTPError) as error:
             self.review(event, "accept")
         self.assertEqual(error.exception.code, 409)
+        event = self.review(event, "review")
+        with self.assertRaises(HTTPError) as error:
+            self.review(event, "accept")
+        self.assertEqual(error.exception.code, 409)
         self.transition(formal, "accept")
         incorporated = self.review(event, "accept")
         self.assertEqual(incorporated["after"]["mode"], "formal")

@@ -1,10 +1,10 @@
 # Contrato del orquestador
 
-El registro por API deja un acontecimiento persistente en auditoría. Los tipos compatibles pasan al encolado automático sobre una versión concreta. La solicitud explícita reutiliza esa tarea cuando ya existe. El catálogo determina el agente por tipo. Las solicitudes explícitas sin agente, los textos insuficientes y los duplicados se registran como abstenciones.
+El registro por API deja un acontecimiento persistente en auditoría. Los tipos compatibles pasan al encolado automático sobre una versión concreta. La solicitud explícita reutiliza esa tarea cuando ya existe. El catálogo determina el agente por tipo. Las solicitudes sin agente y los duplicados exactos se registran como abstenciones con su motivo. Una reflexión breve puede entrar en cola.
 
-La ejecución local es explícita. Tres intentos como máximo. Cada tarea se identifica por proyecto, objeto y versión. La repetición de una tarea completada devuelve el resultado guardado. Un savepoint revierte resultados incompletos y conserva la transición de reintento o fallo. Los resultados no vuelven a entrar en la cola automáticamente.
+La ejecución local es explícita. Cada tarea se identifica por proyecto, objeto y versión. La repetición de una tarea completada devuelve el resultado guardado. La reserva transaccional contiene el identificador del intento y el contexto autorizado. El adaptador se ejecuta fuera de la transacción. Una segunda transacción valida las referencias, comprueba la reserva y persiste el resultado junto con las propuestas. Un savepoint revierte propuestas parciales. Tras un fallo o vencimiento, la simulación puede reintentarse hasta completar tres intentos. El vencimiento o fallo de un adaptador real requiere revisión y no dispara llamadas adicionales.
 
-El worker autónomo, el despacho durable a partir de todos los acontecimientos y las dependencias entre tareas están pendientes. Un proveedor remoto requiere ejecutar fuera de la transacción SQLite y revalidar versiones al persistir.
+El worker autónomo, el despacho durable a partir de todos los acontecimientos y las dependencias entre tareas están pendientes. La aplicación arranca con simulación local. La interfaz de adaptación registra modo, proveedor, modelo, contexto y consumo declarado cuando está disponible.
 
 CE-002 registra propuestas de relaciones, solicitudes de evaluación, autorizaciones y resultados de triangulación, dependencias, divergencias y necesidad de revisión. La asistencia explícita sobre un caso autorizado compara metadatos de método, escala y unidad. Registra preguntas de contraste y dependencias como asistencia simulada. El investigador registra los resultados.
 
