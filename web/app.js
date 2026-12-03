@@ -1,0 +1,526 @@
+"use strict";
+
+const byId = id => document.getElementById(id);
+let token, active, state;
+let tab = "Escritorio";
+
+const tabs = ["Escritorio", "Cuaderno", "Fuentes", "Preguntas e hipótesis", "Objetos",
+  "Avances propuestos", "Evidencia y validez", "Triangulación", "Operaciones", "Historial", "Orquestador"];
+const kinds = {question:"Pregunta", line:"Línea", reflection:"Reflexión", source:"Fuente",
+  fragment:"Fragmento", hypothesis:"Hipótesis", concept:"Concepto", observation:"Observación",
+  memo:"Memo", claim:"Afirmación", controversy:"Controversia"};
+const review = {proposed:["accept","reject","reformulate","ground","contrast","review"],
+  grounded:["contrast","review"], contrasted:["review"], in_review:["accept","reject","reformulate"],
+  reformulation:["resubmit"], incorporated:["supersede"]};
+const actions = {accept:"Incorporar", reject:"Rechazar", reformulate:"Pedir reformulación",
+  approve:"Autorizar contraste", abstain:"Declarar no pertinente", complete:"Registrar resultados",
+  start:"Iniciar",
+  revise:"Solicitar revisión",
+  ground:"Fundamentar", contrast:"Contrastar", review:"Abrir revisión", resubmit:"Volver a proponer",
+  supersede:"Marcar como superado"};
+const states = {proposed:"Propuesto", grounded:"Fundamentado", contrasted:"Contrastado", in_review:"En revisión",
+  reformulation:"En reformulación", incorporated:"Incorporado", rejected:"Rechazado", superseded:"Superado"};
+
+function element(tag, text) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function button(text, fn) {
+  const node = element("button", text);
+  node.type = "button";
+  node.onclick = () => perform(fn);
+  return node;
+}
+
+async function perform(fn) {
+  byId("message").textContent = "";
+  try { await fn(); } catch (error) { byId("message").textContent = error.message; }
+}
+
+async function api(path = "", data) {
+  const res = await fetch("/api/projects" + path, {
+    method: data === undefined ? "GET" : "POST",
+    headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
+    body: data === undefined ? undefined : JSON.stringify(data)
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error);
+  return json;
+}
+
+async function open(id) {
+  const next = await api("/" + id);
+  active = id;
+  state = next;
+  byId("project").hidden = false;
+  byId("title").textContent = state.project.title;
+  byId("subtitle").textContent = state.project.subtitle;
+  render();
+}
+
+async function update(path, values) {
+  const project = active;
+  return api("/" + project + "/" + path, values);
+}
+
+async function save(path, values) {
+  const project = active;
+  await update(path, values);
+  if (active === project) await open(project);
+}
+
+async function list() {
+  const projects = await api();
+  byId("projects").replaceChildren(...projects.map(project => button(project.title, async () => {
+    tab = "Escritorio";
+    await open(project.id);
+  })));
+  byId("workspace").hidden = false;
+}
+
+byId("login").onsubmit = event => {
+  event.preventDefault();
+  perform(async () => {
+    token = new FormData(event.target).get("token");
+    await list();
+    event.target.reset();
+    event.target.hidden = true;
+  });
+};
+byId("new-project").onsubmit = event => {
+  event.preventDefault();
+  perform(async () => {
+    const project = await api("", Object.fromEntries(new FormData(event.target)));
+    event.target.reset();
+    await list();
+    tab = "Escritorio";
+    await open(project.id);
+  });
+};
+
+function latest(rows) {
+  return [...new Map(rows.map(row => [row.id, row])).values()];
+}
+
+const lines = text => text.split("\n").map(line => line.trim()).filter(Boolean);
+const labels = entries => Object.fromEntries(entries);
+const levels = labels([["","Sin clasificar"],["event","Acontecimiento"],["experience","Experiencia situada"],
+  ["actor_interpretation","Interpretación del actor"],["research_record","Registro investigativo"],
+  ["analytical_interpretation","Interpretación analítica"],["theoretical_construction","Construcción teórica"],
+  ["scientific_claim","Afirmación científica"],["normative_judgment","Juicio normativo"]]);
+const natures = labels([["observational","Observacional"],["testimonial","Testimonial"],["discursive","Discursiva"],
+  ["documentary","Documental"],["statistical","Estadística"],["material_territorial","Material y territorial"],
+  ["bibliographic","Bibliográfica"],["theoretical_argumentative","Teórica y argumentativa"]]);
+const dimensions = labels([["descriptive","Descriptiva"],["interpretive","Interpretativa"],
+  ["theoretical","Teórica"],["generalization","Generalización"],["normative","Normativa"],["causal","Causal"]]);
+const modalities = labels([["TR01","Datos"],["TR02","Investigadores"],["TR03","Teórica"],["TR04","Metodológica"]]);
+const results = labels([["convergence","Convergencia"],["complementarity","Complementariedad"],
+  ["divergence","Divergencia"],["contextual_specificity","Especificidad contextual"],
+  ["conceptual_emergence","Emergencia conceptual"],["indeterminacy","Indeterminación"],
+  ["incommensurability","Inconmensurabilidad"]]);
+
+function multiple(choices) {
+  return {multiple: choices};
+}
+
+function field(form, name, label, choices, required = true) {
+  const wrapper = element("label", label);
+  const input = element(choices ? "select" : "textarea");
+  input.name = name;
+  input.required = required;
+  input.multiple = Boolean(choices?.multiple);
+  for (const [value, title] of Object.entries(choices?.multiple || choices || {})) {
+    const option = element("option", title);
+    option.value = value;
+    input.append(option);
+  }
+  wrapper.append(input);
+  form.append(wrapper);
+  return input;
+}
+
+function form(parent, fields, label, submit) {
+  const node = element("form");
+  for (const args of fields) field(node, ...args);
+  node.append(element("button", label));
+  node.onsubmit = event => {
+    event.preventDefault();
+    const values = new FormData(node);
+    const data = Object.fromEntries(values);
+    for (const select of node.querySelectorAll("select[multiple]")) data[select.name] = values.getAll(select.name);
+    perform(() => submit(data));
+  };
+  parent.append(node);
+}
+
+function card(parent, title, detail) {
+  const node = element("section");
+  node.className = "card";
+  node.append(element("h3", title), element("p", detail));
+  parent.append(node);
+  return node;
+}
+
+function objectChoices(objects) {
+  return Object.fromEntries(objects.map(o => [o.id, kinds[o.kind] + " · " + o.text.slice(0, 85)]));
+}
+
+function renderEvidence(view, objects) {
+  const profile = state.profiles.at(-1);
+  form(view, [["epistemologies","Enfoques epistemológicos, uno por línea",null,false],
+    ["methodologies","Enfoques metodológicos, uno por línea",null,false],
+    ["dimensions","Dimensiones de validez",multiple(dimensions)],
+    ["operations","Operaciones habilitadas",multiple(Object.fromEntries(state.catalog
+      .filter(def => def.state === "functional").map(def => [def.id,def.name])))],
+    ["abduction","Definición operativa de abducción",null,false]], "Guardar perfil",
+    data => save("profiles", {...data, version:profile?.version || 0,
+      operational_definitions:{...profile?.operational_definitions, ...(data.abduction ? {OP13:data.abduction} : {})},
+      epistemologies:lines(data.epistemologies), methodologies:lines(data.methodologies)}));
+  if (profile) card(view, "Perfil vigente", [...profile.epistemologies, ...profile.methodologies,
+    ...profile.dimensions.map(key => dimensions[key])].join("\n"));
+  const claims = objects.filter(o => o.kind === "claim");
+  if (claims.length) form(view, [["claim","Afirmación",objectChoices(claims)]], "Solicitar evaluación",
+    data => save("assessments", {claim:claims.find(o => o.id === data.claim)}));
+  for (const assessment of latest(state.assessments)) {
+    const detail = card(view, "Evaluación de validez",
+      (claims.find(o => o.id === assessment.claim.id)?.text || assessment.claim.id)
+      + " · versión " + assessment.claim.version);
+    if (assessment.state === "requested") {
+      const fields = assessment.dimensions.flatMap(key => [[key, dimensions[key],
+        {assessed:"Evaluada", not_applicable:"No aplicable", undetermined:"Indeterminada"}],
+        [key + "_reason","Justificación · " + dimensions[key]]]);
+      fields.push(["integrity","Integridad del registro"], ["fidelity","Fidelidad interpretativa"],
+        ["empirical_grounding","Fundamentación empírica"]);
+      form(detail, fields, "Registrar evaluación", data => save("assessments/" + assessment.id + "/record",
+        {...data, version:assessment.version, dimensions:Object.fromEntries(assessment.dimensions.map(key =>
+          [key, {status:data[key], justification:data[key + "_reason"]}]))}));
+    } else for (const [key, value] of Object.entries(assessment.dimensions))
+      detail.append(element("p", dimensions[key] + " · " + value.status + " · " + value.justification));
+  }
+}
+
+const operationFields = {original_question:"Pregunta original", naturalized_categories:"Categorías naturalizadas",
+  boundaries:"Límites", omissions:"Dimensiones omitidas", alternative_questions:"Preguntas alternativas",
+  methodological_consequences:"Consecuencias metodológicas", formation:"Tipo de construcción", definition:"Definición",
+  genealogy:"Genealogía", dimensions:"Dimensiones", nearby_concepts:"Conceptos próximos", distinctions:"Diferencias",
+  theoretical_basis:"Fundamento teórico", empirical_basis:"Fundamento empírico", examples:"Ejemplos",
+  counterexamples:"Contraejemplos", operationalization:"Problemas de operacionalización", context:"Contexto",
+  unit:"Unidad de análisis", scope:"Alcance", interpretation:"Interpretación", expectation:"Expectativa previa",
+  anomaly:"Anomalía", surprise:"Por qué resulta inesperada", alternatives:"Alternativas", available_basis:"Fundamentos",
+  observables:"Consecuencias observables", tests:"Operaciones de contraste", definitions:"Definiciones",
+  interpretive_adequacy:"Adecuación interpretativa", grounding:"Fundamentación", source_dependencies:"Dependencias",
+  generalization_risk:"Riesgo de generalización", normative_distinction:"Distinción normativa", previous:"Versión anterior",
+  replacement:"Reformulación", change_reason:"Motivo del cambio"};
+const operationLists = new Set(["naturalized_categories","omissions","alternative_questions","methodological_consequences",
+  "genealogy","dimensions","nearby_concepts","examples","counterexamples","operationalization","alternatives","observables",
+  "tests","source_dependencies"]);
+const operationStates = {proposed:"Propuesta", started:"En ejecución", completed:"Resultados para revisión",
+  reviewed:"Revisada", rejected:"Rechazada", abstained:"No iniciada"};
+
+function renderOperations(view, objects) {
+  const definitions = state.catalog.filter(def => def.state === "functional");
+  const operations = latest(state.operations);
+  const previous = operations.filter(op => ["completed","reviewed"].includes(op.state));
+  const cases = latest(state.triangulations).filter(item => ["pending_review","reviewed"].includes(item.state));
+  const definitionChoices = labels(definitions.filter(def => def.id !== "OP16" || cases.length)
+    .map(def => [def.id,def.id + " · " + def.name]));
+  if (objects.length) {
+    form(view, [["operation","Operación",definitionChoices], ["objective","Objetivo"],
+      ["technique","Técnica"], ["framework","Marco teórico",null,false],
+      ["inputs","Insumos versionados",multiple(objectChoices(objects))],
+      ["parents","Operaciones antecedentes",multiple(labels(previous.map(op => [op.id,op.objective]))),false],
+      ["mode","Modo", {exploratory:"Exploratorio",formal:"Científico formal"}],
+      ["triangulation","Caso CE-002 para OP16", {"":"Sin caso", ...labels(cases.map(item => [item.id,item.purpose]))},false]],
+      "Proponer operación", data => save("operations", {...data, framework:lines(data.framework),
+        inputs:objects.filter(o => data.inputs.includes(o.id)), triangulation:cases.find(item => item.id === data.triangulation)}));
+    form(view, [["subject","Objeto",objectChoices(objects)], ["purpose","Propósito investigativo"]],
+      "Consultar operaciones pertinentes", async data => {
+        const response = await update("operations/recommend", {...data,subject:objects.find(o => o.id === data.subject)});
+        byId("message").textContent = response.operations.map(def => def.name).join(" · ") || "El orquestador se abstuvo.";
+      });
+  }
+  const allowed = {proposed:["start","abstain"], started:["complete"], completed:["accept","reject"]};
+  for (const item of operations) {
+    const definition = definitions.find(def => def.id === item.definition);
+    const detail = card(view, definition.name + " · " + item.objective, [
+      operationStates[item.state] + " · v" + item.version,
+      item.responsible + " · " + item.technique + (item.origin === "simulation" ? " · Simulación" : ""),
+      item.output?.summary, item.output?.justification,
+      ...(item.output?.limitations || [])].filter(Boolean).join("\n"));
+    if (item.output) {
+      const expandable = element("details");
+      expandable.append(element("summary","Resultado y referencias"), element("pre",JSON.stringify(item.output,null,2)));
+      detail.append(expandable);
+    }
+    if (!allowed[item.state]) continue;
+    const fields = [["action","Decisión",labels(allowed[item.state].map(key => [key,actions[key]]))], ["reason","Motivo"]];
+    if (item.state === "started") {
+      fields.push(["summary","Resultado"], ["justification","Justificación analítica"],
+        ["assumptions","Supuestos explícitos, uno por línea",null,false],
+        ["implicit_assumptions","Supuestos implícitos, uno por línea",null,false],
+        ["limitations","Limitaciones, una por línea",null,false]);
+      for (const key of definition.fields) {
+        const choices = key === "formation" ? {actor_term:"Término del actor",descriptive_code:"Código descriptivo",
+          analytical_category:"Categoría analítica",theoretical_concept:"Concepto teórico",
+          theoretical_proposition:"Proposición teórica"} : null;
+        fields.push([key,operationFields[key] + (operationLists.has(key) ? " (uno por línea)" : ""),
+          choices,!operationLists.has(key)]);
+      }
+      if (definition.id === "OP19") fields.push(["target","Versión a reformular",labels(item.inputs
+        .map(ref => [ref.id + ":" + ref.version, ref.id + " · v" + ref.version]))]);
+    }
+    form(detail, fields, "Guardar operación", data => save("operations/" + item.id + "/transition", {
+      action:data.action, reason:data.reason, version:item.version, output:data.action === "complete" ? {
+        summary:data.summary, justification:data.justification, assumptions:lines(data.assumptions),
+        implicit_assumptions:lines(data.implicit_assumptions), limitations:lines(data.limitations),
+        details:{...labels(definition.fields.map(key => [key,operationLists.has(key) ? lines(data[key]) : data[key]])),
+          target:item.inputs.find(ref => ref.id + ":" + ref.version === data.target)}
+      } : undefined}));
+  }
+  const catalog = element("details");
+  catalog.append(element("summary","Catálogo de operaciones"));
+  for (const definition of state.catalog) catalog.append(element("p", definition.id + " · " + definition.name
+    + " · " + (definition.state === "functional" ? "Disponible" : "Capacidad futura")));
+  view.append(catalog);
+}
+
+function renderTriangulation(view, objects) {
+  const subjects = objects.filter(o => ["question","claim","observation","concept"].includes(o.kind));
+  const ref = id => objects.find(o => o.id === id);
+  const compare = objectChoices(objects);
+  if (subjects.length && objects.length > 1) {
+    form(view, [["subject","Pregunta, afirmación o fenómeno",objectChoices(subjects)],
+      ["modalities","Modalidades",multiple(modalities)], ["purpose","Propósito"], ["justification","Pertinencia"],
+      ["criteria","Criterios de comparación"], ["frameworks","Marcos teóricos, uno por línea",null,false],
+      ["limitations","Limitaciones, una por línea",null,false],
+      ["first","Primer insumo",compare], ["first_method","Método del primer insumo"],
+      ["first_scale","Escala del primer insumo"], ["first_unit","Unidad del primer insumo"],
+      ["second","Segundo insumo",compare], ["second_method","Método del segundo insumo"],
+      ["second_scale","Escala del segundo insumo"], ["second_unit","Unidad del segundo insumo"],
+      ["dependency","Dependencia documentada",{"":"Sin dependencia registrada",same:"El segundo deriva del primero"},false],
+      ["dependency_reason","Justificación de la dependencia",null,false],
+      ["participation","Participación",{human_review:"Investigador responsable",
+        human_researchers:"Varios investigadores humanos"}],
+      ["researchers","Participantes humanos, uno por línea"]], "Proponer triangulación", data => {
+      const inputs = ["first","second"].map(key => ({ref:ref(data[key]), method:data[key+"_method"],
+        scale:data[key+"_scale"], unit:data[key+"_unit"]}));
+      return save("triangulations", {...data, subject:ref(data.subject),
+        inputs, methods:inputs.map(input => input.method), frameworks:lines(data.frameworks),
+        limitations:lines(data.limitations), participants:lines(data.researchers).map(name => ({kind:"human",name})),
+        dependencies:data.dependency ? [{input:ref(data.second), origin:ref(data.first),
+          reason:data.dependency_reason}] : []});
+    });
+  }
+  const stage = {proposed:"Propuesta", approved:"Autorizada", pending_review:"Resultados pendientes de revisión",
+    reviewed:"Revisada", rejected:"Rechazada", not_pertinent:"No pertinente"};
+  const allowed = {proposed:["approve","abstain"], approved:["complete"], pending_review:["accept","reject","revise"]};
+  for (const item of latest(state.triangulations)) {
+    const route = "triangulations/" + item.id + "/";
+    const detail = card(view, item.purpose, [stage[item.state] + " · v" + item.version,
+      item.modalities.map(key => modalities[key]).join(" · "), item.justification,
+      "Comparación: " + item.criteria, ...item.inputs.map(input => input.method + " · " + input.scale + " · " + input.unit),
+      ...item.source_groups.map(group => group.independence === "shared_origin"
+        ? "Origen compartido entre " + group.inputs.length + " insumos" : "Independencia sin verificar"),
+      ...item.results.map(entry => results[entry.type] + " · " + entry.description)].join("\n"));
+    if (item.state === "approved") detail.append(button("Preparar contraste simulado",
+      () => save(route + "assist", {version:item.version})));
+    const assisted = state.runs.filter(run => run.case === item.id).at(-1);
+    if (assisted) card(detail, "Asistencia simulada", [
+      "Métodos registrados: " + assisted.roles.integrator.method.join(" · "),
+      ...assisted.roles.contradictor.review_prompts,
+      ...assisted.uncertainties].join("\n"));
+    if (allowed[item.state]) {
+      const fields = [["action","Decisión",Object.fromEntries(allowed[item.state].map(key => [key,actions[key]]))],
+        ["reason","Motivo"]];
+      if (item.state === "approved") fields.push(["results","Resultados",multiple(results)],
+        ["description","Describa cada resultado seleccionado en una línea, en el orden de la lista"]);
+      form(detail, fields, "Guardar decisión", data => {
+        const descriptions = lines(data.description || "");
+        return save(route + "transition", {...data, version:item.version,
+          results:data.results?.map((type,index) => ({type, description:descriptions[index]}))});
+      });
+    }
+    if (["pending_review","reviewed"].includes(item.state)) form(detail,
+      [["result","Resultado de origen",Object.fromEntries(item.results.map((entry,index) =>
+        [index, results[entry.type] + " · " + entry.description]))], ["title","Título"],
+      ["type","Tipo de avance",Object.fromEntries(Array.from({length:8},(_,i) => ["AV0"+(i+1),"AV0"+(i+1)]))],
+      ["transformation","Transformación"], ["argument","Fundamentación"]], "Proponer avance",
+      data => save(route + "derive", {version:item.version, result:Number(data.result),
+        proposal:{...data, types:[data.type]}}));
+  }
+}
+
+function render() {
+  const navigation = byId("navigation");
+  navigation.replaceChildren(...tabs.map(name => {
+    const node = button(name, () => { tab = name; render(); });
+    if (name === tab) node.setAttribute("aria-current", "page");
+    return node;
+  }));
+  const view = byId("view");
+  view.replaceChildren(element("h2", tab));
+  const objects = latest(state.objects);
+  const events = latest(state.events);
+  const tasks = latest(state.tasks);
+  if (tab === "Escritorio") {
+    card(view, "Avance operativo", tasks.filter(t => t.state === "completed").length + " tareas completadas.");
+    card(view, "Madurez metodológica", objects.filter(o => o.kind === "question" || o.kind === "hypothesis")
+      .map(o => kinds[o.kind] + " · " + o.text).join("\n") || "Sin preguntas ni hipótesis registradas.");
+    card(view, "Avance epistemológico", events.filter(e => e.state === "incorporated").length
+      + " transformaciones incorporadas mediante revisión humana.");
+    return;
+  }
+  if (tab === "Avances propuestos") {
+    const refs = {"": "Sin referencia"};
+    for (const item of objects) refs[item.id] = kinds[item.kind] + " · " + item.text.slice(0, 85);
+    form(view, [["title","Título"], ["transformation","Transformación"], ["argument","Fundamentación"],
+      ["types","Tipo", Object.fromEntries(["Problematización","Conceptualización","Fundamentación empírica",
+        "Comprensión interpretativa","Integración","Contraste","Delimitación de incertidumbre",
+        "Reformulación metodológica"].map((name,i) => ["AV0" + (i+1), name]))],
+      ["refs","Referencias",multiple(objectChoices(objects)),false],
+      ["counterevidence","Contraevidencia",multiple(objectChoices(objects)),false],
+      ["limitations","Limitaciones, una por línea",null,false],
+      ["consequences","Consecuencias investigativas",null,false],
+      ["foundations","Operaciones de fundamento",multiple(labels(latest(state.operations)
+        .filter(op => ["completed","reviewed"].includes(op.state)).map(op => [op.id,op.objective]))),false],
+      ["mode","Modo de incorporación",{exploratory:"Exploratorio",formal:"Científico formal"}],
+      ["kind","Tipo si se incorpora un objeto nuevo",{concept:"Concepto",question:"Pregunta",memo:"Memo",
+        hypothesis:"Hipótesis",claim:"Afirmación",controversy:"Controversia",line:"Línea"}],
+      ["target","Objeto anterior",Object.fromEntries(
+        Object.entries(refs).filter(([id]) => !id || objects.some(o => o.id === id && o.state !== "original"))),false]],
+      "Registrar propuesta", data => save("events", {...data, types:[data.types],
+        refs:objects.filter(o => data.refs.includes(o.id)), target:objects.find(o => o.id === data.target),
+        counterevidence:objects.filter(o => data.counterevidence.includes(o.id)), limitations:lines(data.limitations),
+        operations:latest(state.operations).filter(op => data.foundations.includes(op.id))}));
+    for (const event of events) {
+      const detail = card(view, event.title, [
+        event.id + " · " + states[event.state] + " · Versión " + event.version,
+        event.origin === "simulation" ? "Propuesta simulada" : event.origin === "triangulation"
+          ? "Propuesta derivada de triangulación" : "Propuesta humana",
+        event.simulation_in_foundation ? "Incluye operaciones o insumos simulados" : "",
+        "Estado anterior: " + (event.before?.text || "Objeto nuevo"),
+        "Transformación: " + event.transformation, "Argumento: " + event.argument,
+        "Limitaciones: " + event.limitations.join(" · "),
+        ...event.refs.map(ref => "Referencia: " + ref.id + " v" + ref.version + " · " + ref.provenance),
+        ...event.counterevidence.map(ref => "Contraevidencia: " + ref.id + " v" + ref.version)
+      ].join("\n"));
+      if (review[event.state]) {
+        const fields = [["action","Decisión",Object.fromEntries(review[event.state].map(a => [a,actions[a]]))],
+          ["reason","Motivo"]];
+        if (event.state === "reformulation") fields.push(["transformation","Transformación revisada"],
+          ["argument","Fundamentación revisada"]);
+        form(detail, fields, "Guardar decisión humana",
+          data => save("events/" + event.id + "/review", {...data, version:event.version}));
+      }
+    }
+    return;
+  }
+  if (tab === "Historial") {
+    for (const decision of [...state.decisions].reverse())
+      card(view, actions[decision.action], decision.actor + " · " + decision.date + "\n"
+        + (decision.event || decision.case || decision.operation) + " v" + decision.evaluated + "\n" + decision.reason);
+    for (const event of [...state.events].reverse().filter(e => e.after))
+      card(view, event.title, (event.before ? "v" + event.before.version + " " + event.before.text : "Objeto nuevo")
+        + "\n→ v" + event.after.version + " " + event.after.text);
+    for (const alert of state.activity.filter(row => row.kind === "review.alert"))
+      card(view, "Alerta de revisión", alert.event + " · Cambió la evidencia " + alert.evidence);
+    return;
+  }
+  if (tab === "Orquestador") {
+    for (const task of tasks) {
+      const detail = card(view, task.agent || "Sin agente", task.state + " · " + task.attempts + " intentos");
+      if (["queued","retry"].includes(task.state)) detail.append(
+        button("Ejecutar simulación", () => save("tasks/" + task.id + "/run", {propose:true})));
+    }
+    for (const run of state.runs) card(view, run.agent_id + " · Simulación",
+      run.model + " · " + run.uncertainties.join(" · "));
+    for (const activity of [...state.activity].reverse())
+      card(view, activity.kind, activity.actor + " · " + activity.date);
+    return;
+  }
+  if (tab === "Evidencia y validez") {
+    renderEvidence(view, objects);
+    return;
+  }
+  if (tab === "Triangulación") {
+    renderTriangulation(view, objects);
+    return;
+  }
+  if (tab === "Operaciones") {
+    renderOperations(view, objects);
+    return;
+  }
+  const filters = {Cuaderno:["reflection"], Fuentes:["source","fragment"],
+    "Preguntas e hipótesis":["question","hypothesis","line"]};
+  const selected = filters[tab] || Object.keys(kinds);
+  const choices = Object.fromEntries(selected.map(k => [k,kinds[k]]));
+  const sourceChoices = {"":"Sin fuente", ...Object.fromEntries(objects.filter(o => o.kind === "source")
+    .map(o => [o.id,o.text.slice(0, 85)]))};
+  form(view, [["kind","Tipo", choices], ["text","Contenido"], ["source","Fuente original",sourceChoices,false],
+    ["level","Nivel del registro",levels,false], ["natures","Naturaleza",multiple(natures),false],
+    ["basis","Procedencia",{"":"Sin clasificar",primary:"Primaria",secondary:"Secundaria"},false],
+    ["method","Método de producción",null,false], ["unit","Unidad de observación",null,false],
+    ["context","Contexto",null,false]],
+    "Registrar", data => save("objects", {...data, refs:objects.filter(o => o.id === data.source),
+      classification:{level:data.level || null, natures:data.natures,
+        provenance:{basis:data.basis || null, ...Object.fromEntries(["method","unit","context"]
+          .filter(key => data[key].trim()).map(key => [key,data[key]]))}}}));
+  if (tab === "Objetos" && objects.length > 1) {
+    const endpoints = Object.fromEntries(objects.map(o => [o.id, kinds[o.kind] + " · " + o.text.slice(0, 85)]));
+    const types = ["supports","contradicts","derives_from","contextualizes","operationalizes",
+      "responds_to","refines","supersedes","questions","relates_to"];
+    form(view, [["left","Objeto de origen",endpoints], ["right","Objeto de destino",endpoints],
+      ["kind","Relación",Object.fromEntries(types.map(t => [t,t]))],
+      ["functions","Función epistemológica",multiple(labels([["descriptive","Descriptiva"],["interpretive","Interpretativa"],
+        ["contextual","Contextual"],["corroborative","Corroborativa"],["explanatory","Explicativa"],
+        ["contradictory","Contradictoria"],["problematizing","Problematizadora"]])),false],
+      ["basis","Base de la fundamentación",labels([["undetermined","Indeterminada"],["empirical","Empírica"],
+        ["theoretical","Teórica"],["mixed","Mixta"]])], ["justification","Justificación",null,false],
+      ["method","Método",null,false], ["scope","Alcance",null,false], ["limitations","Limitaciones",null,false]],
+      "Proponer relación", data => save("links", {kind:data.kind, left:objects.find(o => o.id === data.left),
+        right:objects.find(o => o.id === data.right),
+        evidence:data.functions.length ? {...data, basis:[data.basis], limitations:lines(data.limitations)} : undefined}));
+    for (const link of latest(state.links)) {
+      const detail = card(view, link.kind, link.state + " · " + link.left.id + " v" + link.left.version
+        + " → " + link.right.id + " v" + link.right.version + (link.evidence
+          ? "\n" + link.evidence.justification + "\n" + link.evidence.limitations.join(" · ") : ""));
+      if (link.state === "proposed") form(detail, [["action","Decisión",{accept:"Aceptar", reject:"Rechazar"}],
+        ["reason","Motivo"]], "Revisar relación",
+        data => save("links/" + link.id + "/review", {...data, version:link.version}));
+    }
+  }
+  for (const item of objects.filter(o => selected.includes(o.kind))) {
+    const detail = card(view, kinds[item.kind], item.text);
+    detail.append(element("small", "v" + item.version + " · " + (item.state === "original" ? "Registro original"
+      : item.knowledge_event ? "Conocimiento de trabajo autorizado" : "Registro exploratorio") + " · " + item.provenance));
+    if (item.proposed_origin === "simulation" || item.simulation_in_foundation)
+      detail.append(element("p", "Procedencia simulada. Uso exploratorio."));
+    if (item.classification?.level) detail.append(element("p", levels[item.classification.level]
+      + " · " + item.classification.natures.map(n => natures[n]).join(", ")));
+    if (tab === "Objetos") detail.append(button("Consultar linaje", async () => {
+      const lineage = await api("/" + active + "/objects/" + item.id + "/lineage");
+      const trace = card(detail, "Linaje", lineage.objects.map(row => kinds[row.kind] + " v" + row.version + " · "
+        + row.text).join("\n"));
+      for (const operation of lineage.operations)
+        trace.append(element("p", operation.definition + " v" + operation.version + " · " + operation.objective));
+      for (const decision of lineage.decisions)
+        trace.append(element("p", decision.actor + " · " + decision.action + " · " + decision.reason));
+    }));
+    if (item.kind === "source") form(detail, [["text","Nueva versión de la fuente"],
+      ["verification","Referencia y método de verificación humana",null,false]], "Versionar",
+      data => save("objects", {...data, verification:data.verification || undefined,
+        id:item.id, version:item.version, kind:item.kind, refs:item.refs}));
+    detail.append(button("Solicitar análisis", async () => {
+      const project = active;
+      const task = await update("objects/" + item.id + "/queue", {});
+      if (active === project) {
+        tab = "Orquestador";
+        if (task.state === "queued" || task.state === "retry") {
+          await save("tasks/" + task.id + "/run", {propose:true});
+        } else await open(project);
+      }
+    }));
+  }
+}

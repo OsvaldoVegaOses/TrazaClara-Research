@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrazaClara Research</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header><strong>TrazaClara Research</strong><span>Entorno local · Agentes simulados</span></header>
+<main>
+<form id="login"><label>Token local <input name="token" type="password" required autocomplete="off"></label><button>Entrar</button></form>
+<p id="message" role="status"></p>
+<section id="workspace" hidden>
+<aside><h2>Proyectos</h2><div id="projects"></div>
+<form id="new-project"><label>Título <input name="title" required></label><button>Crear proyecto</button></form></aside>
+<article id="project" hidden>
+<h1 id="title"></h1><p id="subtitle"></p>
+<nav id="navigation" aria-label="Espacios del proyecto"></nav>
+<section id="view" aria-label="Contenido del proyecto"></section>
+</article>
+</section>
+</main>
+</body>
+</html>
