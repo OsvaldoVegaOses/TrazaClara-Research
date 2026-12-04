@@ -63,7 +63,11 @@ class ResearchOrchestrator:
         self.provider = required(self.adapter.provider)
         self.model = required(self.adapter.model)
 
-    def recommend_operation(self, db, project, actor, data):
+    def recommend_operation(self, db, project, actor, data, *, complexity=False):
+        if complexity:
+            from complexity import plan
+
+            return plan(self.research, db, project, actor, data)
         return Operations(self.research).recommend(db, project, actor, data)
 
     def on_object_registered(self, db, project, actor, subject):

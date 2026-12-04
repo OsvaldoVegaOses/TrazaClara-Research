@@ -21,4 +21,4 @@ Ejecute `python -B -m unittest discover -s tests -v`. La prueba HTTP abre un ser
 
 ## CE-004
 
-El contrato no se encontró en los archivos locales consultados ni en el material recibido. La implementación y sus criterios quedan pendientes de especificación.
+Las pruebas de CE-004 cubren los doce criterios en el alcance del MVP. Los casos incluyen autorización con fundamento insuficiente, evidencia coexistente, ausencia de evidencia, marcos distintos y de segundo orden, tipología de incertidumbre, calibración con valor desconocido, causalidad hipotética, retroalimentación sin ejecución, linaje y preservación de desacuerdos. La prueba Chromium recorre el perfil, la incertidumbre y la recomendación supervisada. [Matriz CE-004](CONTRACT_STATUS.md#cierre-funcional-ce-004-v100).

@@ -12,6 +12,8 @@ La selección explícita prepara una tarea simulada de TCE. El ciclo conserva se
 
 La preparación de OP01/OP05 conserva la versión de operación, las referencias exactas y las restricciones autorizadas. La ejecución pasa por la reserva existente. Los cambios de constitución o de habilitación metodológica detienen las solicitudes nuevas ya preparadas. [TCE](COGNITIVE_ENGINE.md).
 
+El flujo de recomendaciones CE-004 registra cinco movimientos, propósito, insumos, consecuencias y condiciones de detención. Conserva los conflictos y permite archivar alternativas secundarias con su motivo y versión. Es un flujo de recomendación supervisada. La reserva y los eventos de ejecución siguen en la cola. [Marco de complejidad](COMPLEXITY_FRAMEWORK.md) · [Auditoría CE-005](CE-005_AUDIT.md).
+
 CE-002 registra propuestas de relaciones, solicitudes de evaluación, autorizaciones y resultados de triangulación, dependencias, divergencias y necesidad de revisión. La asistencia explícita sobre un caso autorizado compara metadatos de método, escala y unidad. Registra preguntas de contraste y dependencias como asistencia simulada. El investigador registra los resultados.
 
 CE-003 recomienda operaciones habilitadas por tipo de objeto y perfil del proyecto. La recomendación puede abstenerse. Una ejecución conserva sus insumos, dependencias y transiciones. Las simulaciones explícitas de OP01 y OP17 comprueban el permiso del agente y dejan el resultado para revisión humana.

@@ -72,8 +72,11 @@ class Operations:
         if data.get("abstain") is True or not choices:
             r.audit(db, project, actor, "orchestrator.abstained", object=subject["id"], reason=reason)
             return dict(state="abstained", subject=subject, operations=[])
-        return dict(state="recommended", subject=subject, operations=choices,
-                    requires_human_review=True, stop="Revisar el resultado antes de iniciar otra operación.")
+        stop = "Revisar el resultado antes de iniciar otra operación."
+        recommendations = [dict(operation=item["id"], purpose=reason, inputs=[subject],
+                                consequences=item["description"], stop=stop) for item in choices]
+        return dict(state="recommended", subject=subject, operations=choices, recommendations=recommendations,
+                    requires_human_review=True, stop=stop)
 
     def create(self, db, project, actor, data, *, agent_run=None, prepared_by=None):
         r = self.research

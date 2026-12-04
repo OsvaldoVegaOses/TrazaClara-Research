@@ -43,9 +43,11 @@ def classification(r, db, project, value):
 
 
 def relationship(r, db, project, value, left, right):
+    from epistemic import scope
+
     data = mapping(value)
-    if right["kind"] != "claim":
-        raise Problem("Una relación de evidencia debe apuntar a una afirmación.")
+    if right["kind"] not in {"claim", "hypothesis"}:
+        raise Problem("Una relación de evidencia debe apuntar a una afirmación o hipótesis.")
     evidential_basis = options(data.get("basis", []), {"empirical", "theoretical", "mixed", "undetermined"}, needed=True)
     item = r.get(db, "objects", project, left["id"], left["version"])
     natures = set(item.get("classification", {}).get("natures", []))
@@ -59,6 +61,7 @@ def relationship(r, db, project, value, left, right):
     return dict(functions=options(data.get("functions", []), FUNCTIONS, needed=True),
                 basis=evidential_basis, justification=required(data.get("justification")),
                 method=required(data.get("method")), scope=required(data.get("scope")),
+                scope_dimensions=scope(data.get("scope_dimensions", {})),
                 limitations=notes(data.get("limitations", [])),
                 dependencies=r.references(db, project, data.get("dependencies", [])),
                 counterevidence=r.references(db, project, data.get("counterevidence", [])))

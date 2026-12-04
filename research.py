@@ -6,6 +6,8 @@ from uuid import uuid4
 
 KINDS = set("question line reflection source fragment concept observation hypothesis memo claim controversy".split())
 RELATIONS = set("supports contradicts derives_from contextualizes operationalizes responds_to refines supersedes questions relates_to".split())
+COMPLEX_RELATIONS = set("hypothetical_influence interdependence enabling_condition constraining_condition proposed_mechanism feedback multiscale temporal_dependency emergence".split())
+RELATIONS.update(COMPLEX_RELATIONS)
 ORIGINAL = {"reflection", "source", "fragment", "observation"}
 ADVANCES = {f"AV{i:02}" for i in range(1, 9)}
 ACTION_ROLES = {
@@ -58,7 +60,7 @@ class Research:
         self.path = path
         with self.transaction() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version > 5:
+            if version > 6:
                 raise RuntimeError("La base requiere una versión más reciente de TrazaClara.")
             if version == 0:
                 for table in ("projects", "objects", "events", "decisions", "activity", "tasks", "runs", "links"):
@@ -99,6 +101,12 @@ class Research:
                     seq INTEGER PRIMARY KEY, project TEXT NOT NULL, id TEXT NOT NULL,
                     version INTEGER NOT NULL, body TEXT NOT NULL, UNIQUE(project,id,version))""")
                 db.execute("PRAGMA user_version=5")
+            if version < 6:
+                for table in ("complexity_plans", "fuzzy_sets", "memberships", "configurations"):
+                    db.execute(f"""CREATE TABLE {table}(
+                        seq INTEGER PRIMARY KEY, project TEXT NOT NULL, id TEXT NOT NULL,
+                        version INTEGER NOT NULL, body TEXT NOT NULL, UNIQUE(project,id,version))""")
+                db.execute("PRAGMA user_version=6")
 
     @contextmanager
     def transaction(self, *, write=True):
@@ -206,7 +214,7 @@ class Research:
                     pending.append(("objects", event["target"]))
         return False
 
-    def object(self, db, project, actor, data, *, catalog_metadata=False, documentary=None):
+    def object(self, db, project, actor, data, *, catalog_metadata=False, documentary=None, observation_frame=None):
         from evidence import classification
 
         kind = data.get("kind")
@@ -238,6 +246,8 @@ class Research:
                 raise Problem("Tipo o versión del objeto incompatible.", 409)
             if previous.get("knowledge_event"):
                 raise Problem("Proponga un evento para modificar conocimiento incorporado.", 409)
+            if previous.get("observation_frame") and not observation_frame:
+                raise Problem("Versione la observación con su marco de observación.", 409)
             if "refs" not in data:
                 refs = previous["refs"]
             version = previous["version"] + 1
@@ -251,7 +261,10 @@ class Research:
             classification=profile,
             simulation_in_foundation=(
                 catalog_metadata and data["bibliography"].get("mode") == "simulation"
+                or bool(observation_frame and observation_frame["origin"] == "simulation")
                 or self.has_simulation(db, project, refs + dependencies + ([previous] if previous else []))))
+        if observation_frame:
+            item_data["observation_frame"] = observation_frame
         if catalog_metadata:
             item_data["bibliography"] = data["bibliography"]
         elif previous.get("bibliography"):
@@ -319,12 +332,16 @@ class Research:
         return result
 
     def event(self, db, project, actor, data, ident=None):
+        from complexity import advance_types
         from operations import Operations
 
-        types = data.get("types")
+        advances, recommended_types = advance_types(data.get("complexity_advances", []))
+        types = data.get("types", recommended_types)
         if not isinstance(types, list) or not types or any(not isinstance(t, str) or t not in ADVANCES for t in types):
             raise Problem("Seleccione tipos AV01 a AV08.")
         refs = self.references(db, project, data.get("refs", []))
+        if advances and (not refs or not set(recommended_types).issubset(types)):
+            raise Problem("Documente insumos y tipos AV compatibles con los avances propuestos.")
         counter = self.references(db, project, data.get("counterevidence", []))
         target = self.references(db, project, [data["target"]])[0] if data.get("target") else None
         before = self.get(db, "objects", project, target["id"], target["version"]) if target else None
@@ -337,7 +354,8 @@ class Research:
         if data.get("mode") == "formal" and not operations:
             raise Problem("La formalización debe conservar una operación de fundamento.")
         event = self.put(db, "events", project, actor, dict(
-            title=required(data.get("title")), types=types, transformation=required(data.get("transformation")),
+            title=required(data.get("title")), types=types, complexity_advances=advances,
+            transformation=required(data.get("transformation")),
             argument=required(data.get("argument")), refs=refs, counterevidence=counter,
             before=before, target=target, kind=kind, state="proposed", origin=data.get("origin", "human"),
             operation=data.get("operation"), operations=operations,
@@ -429,7 +447,7 @@ class Research:
 
     def link(self, db, project, actor, data):
         from evidence import relationship
-        from epistemic import alert_profiles
+        from epistemic import alert_profiles, scope
 
         kind = required(data.get("kind"))
         if kind not in RELATIONS:
@@ -438,8 +456,29 @@ class Research:
         evidence = relationship(self, db, project, data["evidence"], left, right) if "evidence" in data else None
         if right["kind"] == "claim" and kind in {"supports", "contradicts", "questions"} and evidence is None:
             raise Problem("Documente la función y fundamentación de la relación de evidencia.")
+        complex_relation = None
+        if kind in COMPLEX_RELATIONS:
+            from evidence import mapping, options
+
+            context = mapping(data.get("complexity"))
+            statute = options([context.get("statute", "hypothetical")], {"hypothetical", "interpretive"})[0]
+            if statute != "hypothetical" and kind in {"hypothetical_influence", "proposed_mechanism",
+                                                     "enabling_condition", "constraining_condition"}:
+                raise Problem("La influencia, condición o mecanismo propuesto mantiene estatuto hipotético.")
+            dimensions = scope(context.get("scope", {}))
+            if kind in {"feedback", "temporal_dependency"} and not dimensions["temporal"]:
+                raise Problem("Identifique el horizonte o la secuencia temporal de la relación.")
+            if kind == "multiscale" and not dimensions["social"] and not dimensions["territorial"]:
+                raise Problem("Identifique las escalas relacionadas.")
+            refs = self.references(db, project, context.get("refs", []))
+            complex_relation = dict(statute=statute, rationale=required(context.get("rationale")), scope=dimensions,
+                                    refs=refs,
+                                    limitations=notes(context.get("limitations", [])),
+                                    provenance=dict(actor=actor, mode="simulation" if
+                                                    self.has_simulation(db, project, [left, right, *refs])
+                                                    else "documented_proposal"))
         link = self.put(db, "links", project, actor, dict(
-            kind=kind, left=left, right=right, state="proposed", evidence=evidence))
+            kind=kind, left=left, right=right, state="proposed", evidence=evidence, complexity=complex_relation))
         self.audit(db, project, actor, "evidence.linked", link=link["id"])
         if evidence:
             self.audit(db, project, actor, "evidence.relationship_proposed", link=link["id"])
@@ -449,6 +488,8 @@ class Research:
         if kind == "contradicts":
             self.object(db, project, actor, dict(kind="controversy", text="Contraste pendiente de revisión.",
                                                refs=[left, right]))
+        if complex_relation and not evidence:
+            alert_profiles(self, db, project, actor, "relationship_proposed", link=link)
         return link
 
     def review_link(self, db, project, actor, ident, data):
@@ -469,6 +510,6 @@ class Research:
                     reason=required(data.get("reason")))
         result = self.put(db, "links", project, actor, link, ident, link["version"] + 1)
         self.audit(db, project, actor, "evidence.reviewed", link=ident, action=action)
-        if result.get("evidence"):
+        if result.get("evidence") or result.get("complexity"):
             alert_profiles(self, db, project, actor, "relationship_reviewed", link=result)
         return result

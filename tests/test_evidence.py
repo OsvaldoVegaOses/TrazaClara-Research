@@ -187,4 +187,4 @@ class Migration(unittest.TestCase):
                 research.access(db, "p", "owner")
                 self.assertEqual(research.get(db, "projects", "p", "p")["title"], "Proyecto anterior")
                 self.assertEqual(research.rows(db, "triangulations", "p"), [])
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 5)
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 6)

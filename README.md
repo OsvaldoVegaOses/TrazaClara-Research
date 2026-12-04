@@ -22,6 +22,8 @@ En **Fuentes** se pueden consultar Crossref y OpenAlex con una consulta pública
 
 En **Fuentes**, registre un resumen o texto completo de una fuente existente, o recupere una publicación abierta por PMCID. Abra el contenido y confirme un pasaje con localizador. Vincúlelo a una pregunta para evaluarlo en **Orquestador**. El ciclo conserva la abstención previa y puede preparar una alternativa simulada dentro del presupuesto de la constitución. [Continuidad VEE-002](docs/contracts/VEE-002.md).
 
+En **Complejidad**, registre un perfil epistemológico, incertidumbres, observaciones y relaciones situadas. La sección conserva las alternativas de una recomendación para revisión humana. [Marco de complejidad](docs/COMPLEXITY_FRAMEWORK.md).
+
 Para cargar el piloto bibliográfico en el arranque, use `python -B server.py --seed-vee`.
 En el proyecto **El futuro restringido**, abra **Avances propuestos** y busque **VEE-001**.
 La propuesta incluye pasajes para inspección y queda pendiente de decisión humana.

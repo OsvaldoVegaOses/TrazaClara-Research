@@ -8,8 +8,10 @@ from urllib.parse import urlsplit
 
 from evidence import Evidence
 from bibliography import Bibliography, fetch_catalog
+import calibration
+import complexity
 from documents import Documents, fetch_open_work
-from epistemic import profile as epistemic_profile
+from epistemic import observe, profile as epistemic_profile
 from operations import CATALOG, Operations
 from orchestrator import ResearchOrchestrator
 from pilot import seed
@@ -62,7 +64,8 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
                     table: r.rows(db, table, project)
                     for table in ("objects", "events", "links", "decisions", "activity", "runs", "tasks",
                                   "profiles", "assessments", "triangulations", "operations",
-                                  "epistemic", "charters", "cycles", "bibliography")}
+                                  "epistemic", "charters", "cycles", "bibliography",
+                                  "complexity_plans", "fuzzy_sets", "memberships", "configurations")}
                 data["documents"] = [{k: v for k, v in item.items() if k != "text"}
                                      for item in r.rows(db, "documents", project)]
                 return dict(project=r.get(db, "projects", project, project), catalog=list(CATALOG.values()),
@@ -84,6 +87,15 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
                     return adaptive.decide(db, project, actor, tail[1], data)
                 if tail == ["cognitive"]:
                     return orchestrator.select_cognitive(db, project, actor, data)
+                if tail == ["complexity", "recommend"]:
+                    return orchestrator.recommend_operation(db, project, actor, data, complexity=True)
+                if tail == ["epistemic", "sufficiency"]:
+                    r.access(db, project, actor, "review")
+                    return epistemic_profile(r, db, project, actor, dict(
+                        subject=data.get("subject"), version=data.get("version"),
+                        sufficiency=dict(status=data.get("status"), reason=data.get("reason"))))
+                if len(tail) == 3 and tail[0] == "complexity" and tail[2] == "archive":
+                    return complexity.archive(r, db, project, actor, tail[1], data)
                 if tail == ["bibliography", "register"]:
                     return bibliography.register(db, project, actor, data)
                 if tail == ["documents", "manual"]:
@@ -107,6 +119,16 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
                 r.access(db, project, actor, "review" if reviewing else "contribute")
                 if tail == ["epistemic"]:
                     return epistemic_profile(r, db, project, actor, data)
+                if tail == ["observations"]:
+                    return observe(r, db, project, actor, data)
+                if tail == ["fuzzy_sets"]:
+                    return calibration.definition(r, db, project, actor, data)
+                if tail == ["memberships"]:
+                    return calibration.assess(r, db, project, actor, data)
+                if len(tail) == 3 and tail[0] == "memberships" and tail[2] == "review":
+                    return calibration.review(r, db, project, actor, tail[1], data)
+                if tail == ["configurations"]:
+                    return complexity.configuration(r, db, project, actor, data)
                 if tail == ["objects"]:
                     item = r.object(db, project, actor, data)
                     orchestrator.on_object_registered(db, project, actor, item)

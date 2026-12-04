@@ -5,7 +5,7 @@ let token, active, state;
 let tab = "Escritorio";
 
 const tabs = ["Escritorio", "Cuaderno", "Fuentes", "Preguntas e hipótesis", "Objetos",
-  "Avances propuestos", "Evidencia y validez", "Triangulación", "Operaciones", "Historial", "Orquestador"];
+  "Avances propuestos", "Evidencia y validez", "Complejidad", "Triangulación", "Operaciones", "Historial", "Orquestador"];
 const kinds = {question:"Pregunta", line:"Línea", reflection:"Reflexión", source:"Fuente",
   fragment:"Fragmento", hypothesis:"Hipótesis", concept:"Concepto", observation:"Observación",
   memo:"Memo", claim:"Afirmación", controversy:"Controversia"};
@@ -326,6 +326,129 @@ function renderAdaptive(view, objects) {
   }
 }
 
+const uncertaintyKinds = {ignorance:"Ignorancia",statistical:"Incertidumbre estadística",
+  conceptual_vagueness:"Vaguedad conceptual",semantic_ambiguity:"Ambigüedad semántica",
+  contradiction:"Contradicción",contingency:"Contingencia",indetermination:"Indeterminación",causal_complexity:"Complejidad causal"};
+const complexityAdvances = {interdependence:"Nueva interdependencia",contradiction:"Contradicción relevante",
+  category_differentiation:"Diferenciación de una categoría",contextual_conditions:"Condiciones contextuales",
+  alternative_explanations:"Explicaciones alternativas",uncertainty_delimitation:"Delimitación de incertidumbres",
+  causal_model_reformulation:"Reformulación de un modelo causal"};
+const complexRelations = {hypothetical_influence:"Influencia hipotética",interdependence:"Interdependencia",
+  enabling_condition:"Condición facilitadora",constraining_condition:"Condición restrictiva",
+  proposed_mechanism:"Mecanismo propuesto",feedback:"Retroalimentación",multiscale:"Relación multiescalar",
+  temporal_dependency:"Dependencia temporal",emergence:"Emergencia"};
+const profileStates = {open:"Abierto",under_review:"En revisión",paused:"En pausa",closed:"Cerrado"};
+const groundsLabels = {none:"Sin evidencia identificada",favorable:"Favorable",contrary:"Contraria",
+  coexisting:"Coexistente",undetermined:"Indeterminada"};
+
+function renderComplexity(view, objects) {
+  const choices = objectChoices(objects);
+  const ref = id => objects.find(item => item.id === id);
+  const profiles = latest(state.epistemic);
+  const profileFor = item => profiles.find(profile => profile.subject.id === item.id && profile.subject.version === item.version);
+  if (objects.length && state.role !== "reviewer") {
+    form(view, [["subject","Objeto para perfilar",choices],["status","Estado operativo",profileStates],
+      ["social","Alcance social",null,false],["territorial","Alcance territorial",null,false],
+      ["temporal","Alcance temporal",null,false],["perspectives","Perspectivas teóricas, una por línea",null,false],
+      ["alternatives","Interpretaciones alternativas, una por línea",null,false],
+      ["review","Condiciones del perfil, una por línea",null,false]], "Guardar perfil epistemológico", data => {
+      const subject = ref(data.subject);
+      const current = profileFor(subject);
+      return save("epistemic", {subject,version:current?.version || 0,operational_status:data.status,
+        scope:{social:data.social,territorial:data.territorial,temporal:data.temporal},
+        perspectives:lines(data.perspectives),alternatives:lines(data.alternatives),review_conditions:lines(data.review)});
+    });
+    form(view, [["subject","Objeto afectado",choices],["kind","Tipo de incertidumbre",uncertaintyKinds],
+      ["justification","Justificación de la incertidumbre"],["consequences","Consecuencias de la incertidumbre"],
+      ["operations","Operaciones posibles",multiple(labels(state.catalog.map(item => [item.id,item.id + " · " + item.name]))),false],
+      ["review","Condiciones de revisión de la incertidumbre"]], "Registrar incertidumbre", data => {
+      const subject = ref(data.subject);
+      const current = profileFor(subject);
+      return save("epistemic", {subject,version:current?.version || 0,uncertainties:[...(current?.uncertainties || []),
+        {kind:data.kind,justification:data.justification,consequences:data.consequences,
+          operations:data.operations,review_conditions:lines(data.review)}]});
+    });
+    const observers = {researcher:"Investigador",social_actor:"Actor social",institution:"Institución",agent:"Agente"};
+    const runs = labels([["","Sin ejecución"], ...latest(state.runs).map(run => [run.id,run.agent_id + " · " + run.mode])]);
+    form(view, [["observed","Objeto observado",choices],["text","Registro de la observación"],
+      ["observerKind","Tipo de observador",observers],["observer","Nombre o identificación del observador"],
+      ["run","Ejecución si el observador es agente",runs,false],["context","Contexto de observación"],
+      ["perspective","Perspectiva de observación"],["distinctions","Distinciones utilizadas"],
+      ["categories","Categorías de observación",null,false],["selection","Aspectos seleccionados"],
+      ["excluded","Dimensiones excluidas",null,false],["blindSpots","Propuestas sobre puntos ciegos",null,false],
+      ["refs","Referencias de observación",multiple(choices),false],["limitations","Limitaciones de la observación",null,false]],
+      "Registrar observación", data => save("observations", {observed:ref(data.observed),text:data.text,
+        observer:{kind:data.observerKind,name:data.observer,run:state.runs.find(item => item.id === data.run)},
+        context:data.context,perspective:data.perspective,distinctions:lines(data.distinctions),
+        categories:lines(data.categories),selection:lines(data.selection),excluded:lines(data.excluded),
+        blind_spots:lines(data.blindSpots),refs:objects.filter(item => data.refs.includes(item.id)),limitations:lines(data.limitations)}));
+    form(view, [["left","Origen de la relación compleja",choices],["right","Destino de la relación compleja",choices],
+      ["kind","Tipo de relación compleja",complexRelations],["rationale","Fundamento de la relación compleja"],
+      ["social","Escala social de la relación",null,false],["territorial","Escala territorial de la relación",null,false],
+      ["temporal","Secuencia o alcance temporal",null,false]], "Proponer relación compleja", data => save("links",
+      {left:ref(data.left),right:ref(data.right),kind:data.kind,
+        complexity:{rationale:data.rationale,scope:{social:data.social,territorial:data.territorial,temporal:data.temporal}}}));
+    form(view, [["subject","Objeto de la recomendación",choices],["purpose","Objetivo de la recomendación"],
+      ["inputs","Insumos adicionales",multiple(choices),false]], "Recomendar movimiento", data => save("complexity/recommend",
+      {subject:ref(data.subject),purpose:data.purpose,inputs:objects.filter(item => data.inputs.includes(item.id))}));
+  }
+  for (const profile of profiles) {
+    const subject = state.objects.find(item => item.id === profile.subject.id && item.version === profile.subject.version);
+    const live = state.object_status.find(item => item.id === profile.subject.id && item.version === profile.subject.version);
+    const detail = card(view,"Perfil epistemológico", [subject?.text || profile.subject.id,"v" + profile.version,
+      profileStates[profile.operational_status],profile.epistemological_status,
+      live?.status === "authorized" ? "Autorizado · " + live.incorporation_decision : live?.status,
+      live?.contested ? "Controvertido" : ""].filter(Boolean).join(" · "));
+    const support = profile.grounding;
+    const summary = support?.comparison === "scope_dependent" ? "Fundamentación dependiente del alcance" :
+      groundsLabels[support?.status || support?.stance || "undetermined"];
+    detail.append(element("p",summary));
+    if (profile.sufficiency?.status && profile.sufficiency.status !== "unassessed")
+      detail.append(element("p",(profile.sufficiency.status === "sufficient" ? "Suficiencia revisada" : "Fundamento insuficiente")
+        + " · " + profile.sufficiency.reason));
+    if (state.role !== "researcher" && live?.status !== "superseded") {
+      const decisions = {insufficient:"Insuficiente",unassessed:"Pendiente de evaluación"};
+      if (support?.groups?.some(group => group.favorable.length)) decisions.sufficient = "Suficiente para el alcance";
+      form(detail, [["status","Suficiencia de la fundamentación",decisions],["reason","Motivo de suficiencia"]],
+        "Registrar decisión de suficiencia", data => save("epistemic/sufficiency",
+        {...data,subject:profile.subject,version:profile.version}));
+    }
+    for (const group of support?.groups || []) detail.append(element("p",group.scope + " · " + groundsLabels[group.stance]));
+    for (const value of Object.values(profile.scope || {}).filter(Boolean)) detail.append(element("p",value));
+    for (const text of [...(profile.perspectives || []),...profile.alternatives,...profile.review_conditions])
+      detail.append(element("p",text));
+    for (const issue of profile.uncertainties) detail.append(element("p",[
+      uncertaintyKinds[issue.kind] || issue.kind,issue.justification || issue.description,issue.consequences,
+      issue.review_conditions?.join(", ")].filter(Boolean).join(" · ")));
+    if (state.activity.some(row => row.kind === "epistemic.review_required" && row.profile === profile.id &&
+        row.profile_version === profile.version)) detail.append(element("p","Revisión pendiente por cambio de evidencia."));
+  }
+  for (const item of objects.filter(item => item.observation_frame)) {
+    const frame = item.observation_frame;
+    const detail = card(view,frame.order === 2 ? "Observación de segundo orden" : "Observación",
+      [item.text,frame.observer.name,frame.perspective,frame.context].join(" · "));
+    const observed = state.objects.find(row => row.id === frame.observed.id && row.version === frame.observed.version);
+    detail.append(element("p",(observed?.text || frame.observed.id) + " · v" + frame.observed.version));
+    detail.append(element("p",frame.distinctions.join(" · ")));
+    for (const blindSpot of frame.blind_spots) detail.append(element("p","Propuesta · " + blindSpot.proposal));
+  }
+  for (const link of latest(state.links).filter(item => item.complexity)) {
+    const detail = card(view,complexRelations[link.kind],link.complexity.rationale);
+    detail.append(element("p",[link.complexity.statute === "hypothetical" ? "Hipotética" : "Interpretativa",link.state,
+      ...Object.values(link.complexity.scope).filter(Boolean)].join(" · ")));
+  }
+  for (const plan of latest(state.complexity_plans)) {
+    const detail = card(view,plan.selected?.purpose || "Abstención",plan.reason);
+    const archive = plan.candidates.filter(item => item.movement !== plan.selected?.movement &&
+      !plan.archived.some(entry => entry.movement === item.movement));
+    for (const item of plan.candidates) detail.append(element("p",[item.purpose,item.consequences,item.stop].join(" · ")));
+    if (plan.state === "recommended" && archive.length && state.role !== "reviewer")
+      form(detail, [["movement","Alternativa secundaria",labels(archive.map(item => [item.movement,item.purpose]))],
+        ["reason","Motivo para archivar"]], "Archivar alternativa", data => save("complexity/" + plan.id + "/archive",
+        {...data,version:plan.version}));
+  }
+}
+
 function renderEvidence(view, objects) {
   const profile = state.profiles.at(-1);
   form(view, [["epistemologies","Enfoques epistemológicos, uno por línea",null,false],
@@ -568,6 +691,7 @@ function render() {
       ["types","Tipo", Object.fromEntries(["Problematización","Conceptualización","Fundamentación empírica",
         "Comprensión interpretativa","Integración","Contraste","Delimitación de incertidumbre",
         "Reformulación metodológica"].map((name,i) => ["AV0" + (i+1), name]))],
+      ["complexityAdvances","Avances de complejidad",multiple(complexityAdvances),false],
       ["refs","Referencias",multiple(objectChoices(objects)),false],
       ["counterevidence","Contraevidencia",multiple(objectChoices(objects)),false],
       ["limitations","Limitaciones, una por línea",null,false],
@@ -579,7 +703,8 @@ function render() {
         hypothesis:"Hipótesis",claim:"Afirmación",controversy:"Controversia",line:"Línea"}],
       ["target","Objeto anterior",Object.fromEntries(
         Object.entries(refs).filter(([id]) => !id || objects.some(o => o.id === id && o.state !== "original"))),false]],
-      "Registrar propuesta", data => save("events", {...data, types:[data.types],
+      "Registrar propuesta", data => save("events", {...data, types:data.complexityAdvances.length ? undefined : [data.types],
+        complexity_advances:data.complexityAdvances,
         refs:objects.filter(o => data.refs.includes(o.id)), target:objects.find(o => o.id === data.target),
         counterevidence:objects.filter(o => data.counterevidence.includes(o.id)), limitations:lines(data.limitations),
         operations:latest(state.operations).filter(op => data.foundations.includes(op.id))}));
@@ -594,6 +719,7 @@ function render() {
         "Estado anterior: " + (event.before?.text || "Objeto nuevo"),
         "Transformación: " + event.transformation, "Argumento: " + event.argument,
         "Limitaciones: " + event.limitations.join(" · "),
+        ...(event.complexity_advances || []).map(kind => complexityAdvances[kind]),
         event.operation?.jensen_role ? "Jensen · " + event.operation.jensen_role : "",
         event.operation?.concept_relation ? "Refina la formulación de " + event.operation.baseline.event
           + " v" + event.operation.baseline.version : "",
@@ -642,6 +768,10 @@ function render() {
   }
   if (tab === "Evidencia y validez") {
     renderEvidence(view, objects);
+    return;
+  }
+  if (tab === "Complejidad") {
+    renderComplexity(view, objects);
     return;
   }
   if (tab === "Triangulación") {

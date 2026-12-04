@@ -1,5 +1,12 @@
 # Estado de desarrollo
 
+## Cierre funcional CE-004 y auditoría CE-005
+
+- CE-004 v1.0.0 cubre el alcance del MVP y los doce criterios de aceptación en la copia local. La vista **Complejidad** reúne perfiles, incertidumbres, observaciones, relaciones y recomendaciones. La revisión humana y la vigencia del conocimiento conservan sus transiciones. [Matriz](CONTRACT_STATUS.md#cierre-funcional-ce-004-v100) · [ADR 0005](adr/0005-modelado-de-complejidad.md).
+- Pasaron 32 pruebas Python, incluidas 6 nuevas de CE-004. En una copia aislada de los archivos de trabajo, con SHA-256 coincidente y un entorno virtual sin dependencias de aplicación, pasaron de nuevo las 32 pruebas, la sintaxis JavaScript y Chromium. SQLite migró de esquema 4 a 6 una copia histórica de VEE-002 y conservó las cuatro versiones del ciclo, incluida la abstención.
+- CE-005 v1.0.0 queda parcialmente implementado. La auditoría coteja las 21 secciones y los criterios de aceptación. El alcance observado sigue en AU0/AU1 con TCE simulado y revisión humana. VEE-002 conserva su estado experimental parcial. [Auditoría CE-005](CE-005_AUDIT.md).
+- GitHub Actions `47336902539` quedó sin pasos ejecutados por el bloqueo de facturación de la cuenta. Ese job corresponde a la línea base `4346af7`. [Ejecución](https://github.com/OsvaldoVegaOses/TrazaClara-Research/actions/runs/47336902539/job/145054488165).
+
 ## Continuidad CE-004 y CE-005 · 4 de diciembre de 2026
 
 - El perfil guarda fundamentación a partir de relaciones revisadas sobre la misma versión y compara alcances afines. Una actualización produce una alerta sin cambiar la decisión sobre el objeto. [Matriz de continuidad](CONTRACT_STATUS.md#continuidad-ce-004-y-ce-005).

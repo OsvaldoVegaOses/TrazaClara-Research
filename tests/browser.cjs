@@ -106,8 +106,27 @@ async function main() {
     await click("Registrar pasaje consultado");
     const passage = page.getByRole("heading",{name:"Fragmento",exact:true}).locator("..");
     await passage.getByText("Las oportunidades y las expectativas son distintas.",{exact:true}).waitFor();
+    await click("Complejidad");
+    await page.locator("form").filter({has:page.getByRole("button",{name:"Guardar perfil epistemológico",exact:true})})
+      .locator("select[name=subject]").selectOption(question.value);
+    await fill("Alcance territorial", "Comuna del ejercicio");
+    await click("Guardar perfil epistemológico");
+    await page.getByText("Comuna del ejercicio",{exact:true}).waitFor();
+    const uncertainty = page.locator("form").filter({has:page.getByRole("button",{name:"Registrar incertidumbre",exact:true})});
+    await uncertainty.locator("select[name=subject]").selectOption(question.value);
+    await uncertainty.locator("select[name=kind]").selectOption("contingency");
+    await fill("Justificación de la incertidumbre", "La política varía en el tiempo.");
+    await fill("Consecuencias de la incertidumbre", "Acotar la inferencia.");
+    await fill("Condiciones de revisión de la incertidumbre", "Consultar otra fecha.");
+    await click("Registrar incertidumbre");
+    await page.getByText(/Contingencia · La política varía en el tiempo/).waitFor();
+    const recommendation = page.locator("form").filter({has:page.getByRole("button",{name:"Recomendar movimiento",exact:true})});
+    await recommendation.locator("select[name=subject]").selectOption(question.value);
+    await fill("Objetivo de la recomendación", "Conservar las lecturas abiertas.");
+    await click("Recomendar movimiento");
+    await page.getByRole("heading",{name:"Conservar controversias e incertidumbres",exact:true}).waitFor();
     assert.deepEqual(errors, []);
-    console.log("OK navegador · VEE-001, revisión humana, TCE-001, CE-002 y registro documental");
+    console.log("OK navegador · VEE-001, revisión humana, TCE-001, CE-002, registro documental y CE-004");
   } finally {
     try {
       if (browser) await browser.close();

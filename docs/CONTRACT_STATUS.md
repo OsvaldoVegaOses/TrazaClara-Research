@@ -2,20 +2,62 @@
 
 La revisión inicial se basó en `10131d97` y el incremento AT-002/TCE-001. La auditoría de continuidad del 4 de diciembre de 2026 parte de `732c4c6`. [Registro de contratos](contracts/README.md).
 
-## Continuidad CE-004 y CE-005
+## Cierre funcional CE-004 v1.0.0
 
-El mandato identifica los dos contratos como v1.0.0. Los originales íntegros y sus secciones normativas no están disponibles. Las siguientes filas se limitan a los requisitos explícitos del mandato. La incorporación documental y el cotejo por sección normativa quedan bloqueados hasta recibir los archivos.
+| Secciones | Estado | Implementación y aceptación |
+| --- | --- | --- |
+| 1–2 y 11 · Principio, perfil y prioridad inmediata | Implementado y verificado | `epistemic.profile`, `Research.object_status` y la vista Complejidad separan las dimensiones. `test_all_uncertainties_preserve_scope_reasons_and_review_conditions`, `test_authorization_presence_opposition_and_scope_are_distinct` y Chromium. |
+| 3 · Observación de segundo orden | Implementado y verificado | `epistemic.observe` registra distinciones y el objeto observado versionado, incluido otro marco. Conserva informes de agentes con la procedencia de la ejecución. `test_two_observers_and_an_explicit_versioned_second_order_frame`. |
+| 4 · Tipología de incertidumbre | Implementado y verificado | Ocho tipos, justificación, consecuencias, operaciones y revisión por versión afectada. Se preserva la lectura de registros de legado. |
+| 5 · Fundamentación multivaluada | Implementado y verificado | `epistemic.grounding` distingue ausencia, favor, oposición y coexistencia por grupo comparable. Divergencia entre alcances, suficiencia y autorización se registran aparte. Se verificaron evidencia coexistente y alertas sin sustituir la decisión humana. Motor general postergado. |
+| 6 · Conjuntos difusos | Implementado y verificado en alcance demostrativo | `calibration.py` conserva anclajes, revisión y valor desconocido. La pertenencia queda fuera de los estados epistemológicos. Calibración avanzada postergada. |
+| 7 · Configuraciones | Implementado y verificado en alcance de representación | `complexity.configuration` conserva casos, condiciones, resultados, trayectorias y proposiciones hipotéticas. Motor fsQCA postergado. |
+| 8 · Relaciones complejas y temporalidad | Implementado y verificado | `Research.link` conserva tipos, estatuto, procedencia y temporalidad. Una retroalimentación con aristas inversas no agrega tareas y revisar la pertinencia de una influencia no la convierte en demostrada. Simulación dinámica postergada. |
+| 9 · Orquestador | Implementado y verificado en alcance supervisado | `complexity.plan/archive` registra los cinco movimientos, propósito, insumos, consecuencias, detención, prioridad, abstención y archivo de alternativas. La cola de ejecución permanece separada. |
+| 10 · KnowledgeEvent | Implementado y verificado | Las siete clases de avance mapean a AV01–AV08 y mantienen la revisión existente en `test_knowledge_event_mappings_keep_existing_types`. |
+| 12 · Aceptación | Implementado y verificado | Criterios 1–3 en fundamentación y pruebas existentes. Criterios 4–6 en observación e incertidumbres. Criterios 7–8 en calibración. Criterios 9–10 y 12 en relaciones y plan. Criterio 11 en vigencia y linaje. [Pruebas CE-004](../tests/test_ce004.py). |
+| 13 · Documentación y migración | Implementado y verificado | Migración incremental 6, copia íntegra del contrato y documentación en [ADR 0005](adr/0005-modelado-de-complejidad.md) y [marco de complejidad](COMPLEXITY_FRAMEWORK.md). |
+
+## CE-005 v1.0.0 · Auditoría funcional
+
+La revisión del texto íntegro confirma una implementación parcial y supervisada. AU0/AU1, persistencia, abstención, TCE simulado y revisión humana están disponibles. La autonomía delegada, la bandeja consolidada, los planes dependientes y el presupuesto externo siguen pendientes. [Auditoría de las 21 secciones](CE-005_AUDIT.md).
+
+## Cotejo histórico de continuidad
+
+Las siguientes tablas preservan el cotejo previo del código de `4346af7`. El dictamen funcional vigente aparece al inicio. [CE-004 v1.0.0](contracts/CE-004.md).
 
 ### CE-004 · Complejidad, contingencia e incertidumbre
 
-| Requisito disponible | Archivo y función | Prueba o evidencia | Estado | Brecha |
-| --- | --- | --- | --- | --- |
-| Original v1.0.0 y cotejo de secciones | `docs/contracts/CE-004.md` | Versión anunciada en el mandato | Bloqueado | Incorporar texto íntegro para verificar la correspondencia por sección. |
-| Perfil, incertidumbres, segundo orden y alternativas | `epistemic.py`, `profile` | `test_profile_permissions_and_bibliographic_cycle` y prueba CE-004 | Implementado y verificado | Cobertura de dimensiones según el texto íntegro pendiente. Captura por API. |
-| Fundamentación favorable, contraria, coexistente o indeterminada | `epistemic.grounding` y `evidence.relationship` | Relaciones aceptadas, pendientes, de otra afirmación y de otro alcance en `test_comparable_relations_and_review_alert_preserve_authorization` | Implementado y verificado | Agrupación conservadora por método, alcance y base. La comparabilidad sustantiva entre diseños distintos requiere revisión explícita. |
-| Estatuto, controversia, incertidumbre y autorización diferenciados | `research.object_status`, `Research.review` y `epistemic.profile` | La prueba CE-004 conserva una afirmación autorizada y controvertida, su decisión y su incertidumbre causal | Implementado y verificado | La proyección y el perfil se consultan por separado. |
-| Revisión por cambios de evidencia o relaciones | `Research.alert_review`, `Research.review_link` y `epistemic.alert_profiles` | Alerta con condiciones de la versión afectada. El evento y la autorización conservan su estado | Implementado y verificado | Las condiciones del investigador permanecen como texto para decisión humana. |
-| Lógica difusa, fsQCA y simulación compleja | Alcance del mandato | Fuera del incremento | Postergado conforme al contrato | Requiere un incremento autorizado. |
+| Sección | Archivo o función | Estado | Evidencia y brecha |
+| --- | --- | --- | --- |
+| 1 · Principio fundacional | `epistemic.py`, `research.py`, `evidence.py` y `operations.py` | Parcialmente implementado | Se conservan contradicciones, incertidumbres y alternativas y pasan las regresiones. El repertorio para tratar la complejidad sigue incompleto. |
+| 2 · Perfil multidimensional | `epistemic.profile`, `Research.object_status` y `Research.review` | Parcialmente implementado | Perfil, decisiones, fundamentación, controversia y condiciones de revisión versionados. Faltan alcance social, territorial y temporal y perspectiva teórica estructurados en el perfil. |
+| 3 · Segundo orden | `epistemic.profile` y `Research.object` | Parcialmente implementado | Conserva observador, posición, selección y puntos ciegos textuales. Faltan observador tipado, distinciones, categorías, contexto, referencias, límites y vínculo explícito entre observaciones. La prueba focal verificó que el marco omite los campos enviados para distinciones y objeto observado. |
+| 4 · Incertidumbres | `epistemic.profile` | Parcialmente implementado | Admite varias entradas de cinco tipos generales. Faltan los ocho tipos normativos y la justificación, consecuencias, operaciones y condiciones por entrada. La prueba focal confirmó que se rechazan ignorancia, incertidumbre estadística, ambigüedad semántica y contingencia como tipos. |
+| 5 · Fundamentación multivaluada | `epistemic.grounding`, `evidence.relationship` y `Research.alert_review` | Parcialmente implementado | Se verificaron coexistencia, procedencia, comparabilidad por método, alcance y base y alertas sin alterar la autorización en `test_comparable_relations_and_review_alert_preserve_authorization`. Los vínculos probatorios apuntan a afirmaciones. El resumen `undetermined` se usa con grupos vacíos y con grupos de posturas de alcances distintos. Los detalles preservan la diferencia. Motor general postergado. |
+| 6 · Conjuntos difusos | `docs/contracts/CE-004.md` | Diseñado, pendiente de implementación | El contrato propone entidades y criterios. Faltan modelo ejecutable y calibración demostrativa. Calibración avanzada postergada. |
+| 7 · Análisis configuracional | `docs/contracts/CE-004.md` | Diseñado, pendiente de implementación | El contrato enumera casos, condiciones y configuraciones. Falta su representación ejecutable. Motor fsQCA postergado. |
+| 8 · Relaciones complejas y temporalidad | `research.RELATIONS` y `Research.link` | Parcialmente implementado | Los vínculos conservan versiones y estado. La prueba focal guardó un ciclo genérico sin crear tareas. Faltan relaciones tipadas y temporalidad para los fenómenos descritos. Simulación dinámica postergada. |
+| 9 · Orquestador | `Adaptive.frontier`, `Adaptive.select` y `Operations.recommend` | Parcialmente implementado | Prioriza, conserva controversias en el diagnóstico y puede abstenerse. Faltan los cinco movimientos explícitos, consecuencias previstas y archivo de alternativas secundarias. |
+| 10 · KnowledgeEvent | `research.ADVANCES`, `Research.event` y `Research.review` | Parcialmente implementado | Conserva AV01–AV08 y revisión humana. Faltan la correspondencia explícita y las pruebas para los siete avances enumerados. |
+| 11 · Prioridad inmediata | `epistemic.profile` y `grounding` | Parcialmente implementado | Perfil, alternativas textuales y fundamentación disponibles. La tipología y el segundo orden requieren ampliación. |
+| 12 · Aceptación | `tests/test_continuity.py`, `tests/test_evidence.py` y prueba focal | Parcialmente implementado | Pasan las 26 pruebas de regresión. El estado por criterio figura abajo. |
+| 13 · Documentación | `docs/contracts/CE-004.md`, esta matriz y ADR 0004 | Parcialmente implementado | Copia íntegra verificada por SHA-256. Quedan pendientes la documentación temática y el ADR de las decisiones de modelado CE-004 que correspondan. |
+
+| Criterio de aceptación del `12 | Estado local |
+| --- | --- |
+| 1 · Hipótesis autorizada con evidencia insuficiente | Verificado en prueba aislada. Una hipótesis autorizada conserva fundamentación indeterminada sin grupos de evidencia. |
+| 2 · Coexistencia favorable y contraria | Verificado en `test_comparable_relations_and_review_alert_preserve_authorization`. |
+| 3 · Ausencia separada de refutación | Verificado en prueba aislada. Sin vínculos, el perfil queda `undetermined` con grupos vacíos y sin postura contraria. |
+| 4 · Distinciones diferentes entre observaciones | Pendiente. El marco no persiste distinciones. |
+| 5 · Una observación examina otra | Parcial. Existen referencias genéricas. Falta el vínculo semántico de segundo orden. |
+| 6 · Incertidumbres diferenciadas | Parcial. Se guardan cinco categorías generales. Falta la tipología normativa con sus campos. |
+| 7 · Ausencia de dato en pertenencia difusa | Pendiente del modelo opcional. |
+| 8 · Pertenencia difusa separada de certeza | Pendiente del modelo opcional. |
+| 9 · Relaciones causales propuestas | Parcial. Existen hipótesis y revisión humana. Falta una relación causal tipada con su estatuto. |
+| 10 · Retroalimentación sin bucle de ejecución | Parcial. Se verificaron aristas inversas sin tareas. Falta la retroalimentación tipada. |
+| 11 · Controversias recuperables | Verificado en `test_vigency_and_controversy_keep_the_history`. |
+| 12 · Conservar complejidad sin forzar resolución | Parcial. El diagnóstico conserva controversias y admite abstención. Falta la cobertura de los cinco movimientos. |
 
 ### CE-005 · Capacidad adaptativa y autonomía investigativa
 
@@ -40,7 +82,7 @@ El mandato identifica los dos contratos como v1.0.0. Los originales íntegros y 
 | CE-002 · Clasificación y relación de evidencia | `evidence.py` y `research.py` | Identidad de evidencia, revisión de vínculo y rechazo de fundamento empírico simulado en `tests/test_evidence.py` | Verificado | Cotejar original versionado. |
 | CE-002 · Validez, dependencias, divergencias y triangulación | `evidence.py` | Validez configurable, abstención, triangulación y derivación a evento en `tests/test_evidence.py` | Verificado | Cobertura de navegador parcial. |
 | CE-003 · Contratos, operaciones y linaje | `operations.py` | Catálogo, permisos cruzados, reformulación, abducción y revisión en `tests/test_operations.py` | Verificado para capacidades implementadas | Funcionalidad según catálogo. |
-| CE-004 · Perfil por versión de objeto | `epistemic.py` y `research.py` | Alta HTTP con referencia a versión en `test_profile_permissions_and_bibliographic_cycle` | Verificado para el incremento | Falta CE-004 íntegro. El perfil opera por API. |
+| CE-004 · Perfil por versión de objeto | `epistemic.py` y `research.py` | Alta HTTP con referencia a versión en `test_profile_permissions_and_bibliographic_cycle` | Verificado para el incremento | El perfil opera por API. El cotejo v1.0.0 identifica dimensiones pendientes. |
 | CE-004 · Incertidumbres y fundamentaciones | `epistemic.py` | Incertidumbre causal y fundamentaciones coexistentes en `tests/test_at002.py` | Verificado para rutas ejemplificadas | Evaluar cobertura de todas las dimensiones contra CE-004. |
 | CE-004 · Segundo orden, alternativas y condiciones de revisión | `epistemic.py` | Observador, posición, selección, alternativas y condición en `tests/test_at002.py` | Implementados y ejercitados | Reevaluación automática y validación normativa pendientes. |
 | CE-005 · ResearchCharter y AutonomyPolicy | `Adaptive.charter` en `adaptive.py` | Versión, preguntas autorizadas, AU0/AU1 y catálogos en `tests/test_at002.py` | Verificado para supervisión | Falta CE-005 íntegro. |
