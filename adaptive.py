@@ -250,7 +250,8 @@ class Adaptive:
         cycle = r.get(db, "cycles", project, task["cycle"])
         history = cycle["history"]
         outcome = dict(state=task["state"], run=run["id"] if run else None, events=run["events"] if run else [],
-                       result=run.get("outcome") if run else None, error=task.get("error"))
+                       result=run.get("outcome") if run else None, error=task.get("error"),
+                       execution_origin=(task.get("reservation") or {}).get("execution_origin"))
         r.put(db, "cycles", project, actor, dict(
             cycle, state="awaiting_human_review", reason="Revise el resultado de la operación.",
             history=[*history[:-1], dict(history[-1], outcome=outcome)]), cycle["id"], cycle["version"] + 1)
@@ -266,8 +267,9 @@ class Adaptive:
         if last.get("assessment"):
             raise Problem("El resultado ya tiene una evaluación humana.", 409)
         evaluation = assessment(data, actor)
-        if evaluation["decision"] == "accept_result" and last["outcome"]["state"] != "completed":
-            raise Problem("Una ejecución interrumpida no acredita un resultado satisfactorio.", 409)
+        if evaluation["decision"] == "accept_result" and (last["outcome"]["state"] != "completed"
+                or last["outcome"].get("execution_origin") == "transport_test"):
+            raise Problem("Una interrupción o prueba de transporte no acredita un resultado del ciclo.", 409)
         result = r.put(db, "cycles", project, actor,
                        dict(cycle, history=[*history[:-1], dict(last, assessment=evaluation)]),
                        ident, cycle["version"] + 1)

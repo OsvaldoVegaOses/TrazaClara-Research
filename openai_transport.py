@@ -15,6 +15,8 @@ from provider import Grant, GuardedProvider, digest, encode
 from research import KINDS, ORIGINAL, RELATIONS, Problem
 
 MODEL = "gpt-6.2-sol"
+MODEL_VERSION = "2026-11-17"
+RESPONSE_MODEL_IDS = frozenset({MODEL, f"{MODEL}-{MODEL_VERSION}"})
 ENDPOINT = "https://osvaldovegaoses-0940-resource.cognitiveservices.azure.com/openai/v1/responses"
 PROVIDER = "azure-openai"
 PROJECT = "piloto-futuro-restringido"
@@ -103,7 +105,8 @@ class OpenAIResponses:
 
     def __init__(self, tariff=None, *, open_request=None):
         self.tariff_record = self.validate_tariff(tariff) if tariff is not None else None
-        self.open_request = open_request or build_opener(DirectOpenAI()).open
+        self.execution_origin = "external_provider" if open_request is None else "transport_test"
+        self.open_request = build_opener(DirectOpenAI()).open if open_request is None else open_request
 
     @staticmethod
     def validate_tariff(tariff):
@@ -208,7 +211,7 @@ class OpenAIResponses:
         })
         try:
             with self.open_request(request, timeout=timeout) as response:
-                request_id = provider_id(response.headers.get("x-request-id"))
+                request_id = provider_id(response.headers.get("x-request-id") or response.headers.get("apim-request-id"))
                 raw = response.read(self.max_response_bytes + 1)
                 if len(raw) > self.max_response_bytes:
                     return ProviderResult({}, response=dict(state="oversized_response", request_id=request_id))
@@ -218,8 +221,10 @@ class OpenAIResponses:
                     return ProviderResult({}, response=dict(state="invalid_response", request_id=request_id))
         except HTTPError as exc:
             with exc:
+                headers = exc.headers or {}
                 return ProviderResult({}, response=dict(state="http_error", http_status=exc.code,
-                                                        request_id=provider_id(exc.headers.get("x-request-id"))))
+                                                        request_id=provider_id(headers.get("x-request-id") or
+                                                                               headers.get("apim-request-id"))))
         except (OSError, HTTPException):
             return ProviderResult({}, response=dict(state="uncertain_delivery"))
         return self.parse(data, request_id)
@@ -234,6 +239,7 @@ class OpenAIResponses:
         usage = data.get("usage")
         cost = None
         counts = None
+        expected_model = metadata["model"] in RESPONSE_MODEL_IDS
         if isinstance(usage, dict):
             counts = {key: usage.get(key) for key in ("input_tokens", "output_tokens", "total_tokens")}
             input_details = usage.get("input_tokens_details")
@@ -252,10 +258,10 @@ class OpenAIResponses:
                     and counts["total_tokens"] == counts["input_tokens"] + counts["output_tokens"]
                     and type(cached) is int and cached == 0 and type(cache_writes) is int and cache_writes == 0
                     and type(reasoning) is int and 0 <= reasoning <= counts["output_tokens"]
-                    and metadata["model"] == MODEL and metadata["service_tier"] == "default"):
+                    and expected_model and metadata["service_tier"] == "default"):
                 cost = self.cost_micros(counts["input_tokens"], counts["output_tokens"]) / 1_000_000
         output = model_output(data.get("output")) if status == "completed" else None
-        if metadata["model"] != MODEL:
+        if not expected_model:
             metadata["state"] = "model_mismatch"
         elif status == "incomplete":
             metadata["state"] = "incomplete_response"

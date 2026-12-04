@@ -830,11 +830,16 @@ function render() {
       const detail = card(view, task.request ? task.request.operation + " · " + task.agent : task.agent || "Sin agente",
         task.state + " · " + task.attempts + " intentos");
       if (state.role !== "reviewer" && ["queued","retry","running"].includes(task.state)) detail.append(
-        button(task.state === "running" ? "Consultar o recuperar ejecución" : "Ejecutar simulación",
+        button(task.state === "running" ? "Consultar o recuperar ejecución" :
+          task.grant ? "Ejecutar operación externa" : "Ejecutar simulación",
           () => save("tasks/" + task.id + "/run", {propose:true})));
     }
-    for (const run of latest(state.runs)) card(view, run.agent_id + (run.mode === "real" ? " · IA" : " · Simulación"),
-      [run.model,cognitiveOutcomes[run.outcome?.state],run.uncertainties.join(" · ")].filter(Boolean).join(" · "));
+    const origins = {simulation:"Simulación", transport_test:"Prueba de transporte", external_provider:"Inferencia externa"};
+    for (const run of latest(state.runs)) {
+      const origin = origins[run.execution_origin] || (run.mode === "simulation" ? "Simulación" : "Procedencia sin registrar");
+      card(view, run.agent_id + " · " + origin,
+        [run.model,cognitiveOutcomes[run.outcome?.state],run.uncertainties.join(" · ")].filter(Boolean).join(" · "));
+    }
     for (const activity of [...state.activity].reverse())
       card(view, activity.kind, activity.actor + " · " + activity.date);
     return;

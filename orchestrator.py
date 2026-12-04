@@ -64,6 +64,8 @@ class ResearchOrchestrator:
         self.mode = self.adapter.mode
         if self.mode not in {"simulation", "real"}:
             raise ValueError("Indique el modo efectivo del adaptador.")
+        self.execution_origin = ("simulation" if self.mode == "simulation" else
+                                 getattr(self.adapter, "execution_origin", "transport_test"))
         self.provider = required(self.adapter.provider)
         self.model = required(self.adapter.model)
         if isinstance(self.adapter, GuardedProvider):
@@ -331,7 +333,8 @@ class ResearchOrchestrator:
             raise Problem("La ejecución real requiere una solicitud TCE autorizada.", 403)
         task.update(state="running", attempts=task["attempts"] + 1, error=None, reservation=dict(
             run_id=new_id(), expires=(now + self.lease).isoformat(), create_event=bool(task.get("cycle")) or create_event,
-            provider=self.provider, model=self.model, mode=self.mode, contract_version=2 if task.get("request") else 1,
+            provider=self.provider, model=self.model, mode=self.mode, execution_origin=self.execution_origin,
+            contract_version=2 if task.get("request") else 1,
             external=external, request_provenance=provenance,
             context=task["request"]["context"] if task.get("request") else r.references(db, project, [subject])))
         r.audit(db, project, actor, "agent.reserved", task=ident, run=task["reservation"]["run_id"])
@@ -405,7 +408,8 @@ class ResearchOrchestrator:
             output = (self.cognitive.validate_operation(db, request, result.output) if request else
                       self.cognitive.validate_output(db, project, result.output, reservation["context"]))
             events = []
-            if reservation["create_event"]:
+            execution_origin = reservation.get("execution_origin", self.execution_origin)
+            if reservation["create_event"] and execution_origin in {"simulation", "external_provider"}:
                 for proposal in output["proposed_knowledge_events"]:
                     event = r.event(db, project, f"agent:{agent}", dict(
                         proposal, origin=reservation["mode"], operation=run_id))
@@ -413,6 +417,7 @@ class ResearchOrchestrator:
             run = r.put(db, "runs", project, f"agent:{agent}", dict(
                 **output, run_id=run_id, agent_id=agent, task_id=ident, project_id=project,
                 mode=reservation["mode"], provider=reservation["provider"], model=reservation["model"],
+                execution_origin=execution_origin,
                 contract_version=reservation["contract_version"], context=reservation["context"],
                 operation=request["operation"] if request else None,
                 operation_version=request["operation_version"] if request else None,

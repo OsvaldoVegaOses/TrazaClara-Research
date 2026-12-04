@@ -54,6 +54,7 @@ class GuardedProvider:
         self.provider = provider
         self.model = model
         self.transport = transport
+        self.execution_origin = getattr(transport, "execution_origin", "transport_test")
         grants = tuple(grants)
         self.grants = {grant.id: grant for grant in grants}
         if len(self.grants) != len(grants):

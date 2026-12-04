@@ -7,14 +7,14 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 from documents import Documents
-from openai_transport import ENDPOINT, MODEL, PROJECT, PROVIDER, OpenAIResponses
+from openai_transport import ENDPOINT, MODEL, MODEL_VERSION, PROJECT, PROVIDER, OpenAIResponses
 from provider import Grant, GuardedProvider, digest, encode
 from test_at003 import justification
 from test_flow import HTTPFixture
 
 
 class Response(io.BytesIO):
-    headers = {"x-request-id": "req_local_fixture"}
+    headers = {"apim-request-id": "req_local_fixture"}
 
 
 class TCE002(HTTPFixture, unittest.TestCase):
@@ -74,7 +74,17 @@ class TCE002(HTTPFixture, unittest.TestCase):
                       source_refs=refs, proposed_objects=[], proposed_relationships=[], proposed_knowledge_events=[],
                       counterevidence=[], uncertainties=[], limitations=[], alternatives=[], recommended_next_actions=[],
                       requires_human_review=True)
-        return Response(encode(dict(id="resp_local_fixture", model="other" if self.reply == "other" else MODEL,
+        if self.reply == "advance":
+            output["outcome"]["state"] = "advance"
+            output["proposed_knowledge_events"] = [dict(
+                title="Propuesta de prueba", transformation="Una pregunta delimitada", kind="memo", types=["AV01"],
+                argument="Justificación de la prueba de transporte", refs=refs, counterevidence=[], limitations=[])]
+        response_models = {
+            "other": "gpt-6.2-astra",
+            "versioned": f"{MODEL}-{MODEL_VERSION}",
+            "wrong_version": f"{MODEL}-2026-11-18",
+        }
+        return Response(encode(dict(id="resp_local_fixture", model=response_models.get(self.reply, MODEL),
             service_tier="default", status="completed", usage=dict(input_tokens=800, output_tokens=300,
                 total_tokens=1100, input_tokens_details={"cached_tokens": 0, "cache_write_tokens": 0},
                 output_tokens_details={"reasoning_tokens": 250}),
@@ -111,7 +121,36 @@ class TCE002(HTTPFixture, unittest.TestCase):
         self.assertEqual(run["request_provenance"]["digest"], preview["digest"])
         self.assertEqual(run["metering"]["cost_micros"], 4600)
         self.assertEqual(run["metering"]["response"]["response_id"], "resp_local_fixture")
-        self.assertTrue(any(item["kind"] == "run" for item in self.api(self.base + "/review")))
+        self.assertEqual(run["metering"]["response"]["request_id"], "req_local_fixture")
+        self.assertEqual(run["execution_origin"], "transport_test")
+        self.assertFalse(any(item["kind"] == "run" for item in self.api(self.base + "/review")))
+
+    def test_transport_fixture_cannot_create_or_accredit_a_scientific_result(self):
+        self.authorize(self.preview())
+        self.reply = "advance"
+        run, _ = self.invoke()
+        self.assertEqual(run["outcome"]["state"], "advance")
+        self.assertEqual(run["execution_origin"], "transport_test")
+        self.assertEqual(self.api(self.base)["events"], [])
+        self.denied(f"/runs/{run['id']}/review", {
+            "version": run["version"], "decision": "accept_result", "adequacy": "adequate",
+            "reasons": "Debe seguir siendo una prueba local.",
+        }, 409)
+
+    def test_adaptive_plan_cannot_accredit_a_transport_fixture(self):
+        self.authorize(self.preview())
+        cycle = self.api(self.base + "/cycles", dict(trigger=self.question))
+        root = f"/cycles/{cycle['id']}"
+        cycle = self.api(self.base + root + "/assess", dict(
+            version=cycle["version"], question=self.question["id"], passages=self.data["inputs"], purpose=self.data["objective"]))
+        cycle = self.api(self.base + root + "/prepare", dict(
+            version=cycle["version"], operation="OP01", mode="real", reason="Prueba del plan", grant="single-use"))
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "only-a-local-fixture"}):
+            self.api(self.base + f"/tasks/{cycle['task']}/run", dict(propose=True))
+        current = self.api(self.base)["cycles"][-1]
+        self.assertEqual(current["history"][-1]["outcome"]["execution_origin"], "transport_test")
+        self.denied(root + "/evaluate", dict(version=current["version"], decision="accept_result",
+                                             adequacy="adequate", reasons="Prueba de cercado de procedencia."), 409)
 
     def test_context_approval_and_tariff_are_enforced_before_submission(self):
         preview = self.preview()
@@ -150,6 +189,23 @@ class TCE002(HTTPFixture, unittest.TestCase):
     def test_model_substitution_is_rejected(self):
         self.authorize(self.preview())
         self.reply = "other"
+        task, _ = self.invoke()
+        self.assertEqual((task["state"], task["error"]), ("review_required", "model_mismatch"))
+        self.assertIsNone(task["metering"]["cost_micros"])
+        self.assertEqual(self.api(self.base)["events"], [])
+
+    def test_exact_versioned_model_id_is_accepted_and_costed(self):
+        self.authorize(self.preview())
+        self.reply = "versioned"
+        task, _ = self.invoke()
+        self.assertEqual(task["metering"]["response"]["model"], f"{MODEL}-{MODEL_VERSION}")
+        self.assertEqual(task["metering"]["response"]["state"], "structured_output")
+        self.assertEqual(task["metering"]["cost_micros"], 4600)
+        self.assertEqual(self.api(self.base)["events"], [])
+
+    def test_unapproved_model_version_is_rejected(self):
+        self.authorize(self.preview())
+        self.reply = "wrong_version"
         task, _ = self.invoke()
         self.assertEqual((task["state"], task["error"]), ("review_required", "model_mismatch"))
         self.assertIsNone(task["metering"]["cost_micros"])

@@ -32,7 +32,8 @@ def inbox(r, db, project):
                            rationale=event["argument"], targets=event["refs"], consequences=event.get("consequences"),
                            proposals=[event], state=event["state"]))
     for run in runs:
-        if run.get("outcome") and not run.get("cycle") and not run["events"] and not run.get("assessment"):
+        if (run.get("execution_origin") != "transport_test" and run.get("outcome")
+                and not run.get("cycle") and not run["events"] and not run.get("assessment")):
             result.append(dict(kind="run", id=run["id"], version=run["version"], priority=2,
                                rationale=run["outcome"]["justification"], targets=run["outcome"]["refs"],
                                consequences=run["outcome"]["consequences"], outcome=run["outcome"], state="awaiting_review"))
@@ -47,7 +48,8 @@ def inbox(r, db, project):
 
 def review_run(r, db, project, actor, ident, data):
     run = r.get(db, "runs", project, ident)
-    if run["version"] != data.get("version") or run.get("assessment") or run.get("cycle") or run["events"] or not run.get("outcome"):
+    if (run["version"] != data.get("version") or run.get("assessment") or run.get("cycle") or run["events"]
+            or not run.get("outcome") or run.get("execution_origin") == "transport_test"):
         raise Problem("Seleccione la versión vigente de un resultado independiente pendiente.", 409)
     decision = assessment(data, actor)
     result = r.put(db, "runs", project, actor, dict(run, assessment=decision), ident, run["version"] + 1)

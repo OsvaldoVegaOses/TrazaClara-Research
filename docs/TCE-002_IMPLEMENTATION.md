@@ -8,7 +8,7 @@ El 4 de diciembre de 2026 se desplegó desde Azure `gpt-6.2-sol` versión `2026-
 
 El adaptador usa Azure OpenAI Responses, el deployment `gpt-6.2-sol`, OP01, AU1, razonamiento medio, hasta 6.000 tokens de entrada y 4.000 de salida incluyendo razonamiento, y tope de USD 0,10. Envía la clave `OPENAI_API_KEY` únicamente en el encabezado `api-key`; el endpoint está fijado al recurso aprobado. No usa herramientas, guardado de respuesta ni ejecución en segundo plano. El timeout de E/S es de 180 segundos y la reserva dura al menos 240 segundos. Si la entrega queda incierta, la tarea conserva la reserva monetaria y pasa a revisión sin reenvío automático. [Referencia de Azure Responses](https://learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/responses)
 
-La tarifa efectiva de Azure para este deployment aún debe verificarse y registrarse antes de autorizar una ejecución. La reserva se rechaza si excede el tope aprobado de USD 0,10. El costo final se calcula a partir del consumo informado y debe conciliarse con la facturación de Azure.
+Microsoft publica para `gpt-6.2-sol` en Data Zone Standard (US) y contexto corto USD 2,20 por millón de tokens de entrada y USD 11 por millón de salida. Para un máximo de 6.000 y 4.000 tokens con caché explícita sin marcadores, la referencia es USD 0,0572. La consulta por suscripción no devolvió tarifas. La hoja del perfil Microsoft Customer Agreement se generó y descargó. La extracción no identificó los medidores exactos con importes facturables, por lo que la tarifa efectiva sigue pendiente. La reserva requiere un precio verificable y un máximo autorizado de USD 0,10. [Tarifas publicadas por Microsoft Foundry](https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/gpt-6-2-astra-and-gpt-6-2-sol-now-generally-available-in-microsoft-foundry/4574122)
 
 ## Contexto candidato y abstención histórica
 
@@ -20,7 +20,14 @@ La tarifa efectiva de Azure para este deployment aún debe verificarse y registr
 
 Las publicaciones están capturadas. La copia histórica contiene cero fragmentos con consulta humana registrada para esos documentos. El borrador local `%TEMP%/trazaclara-tce002-preview-gl6bf7oq/borrador-sin-autorizacion.json` usa identificadores provisionales. Contiene 5.696 bytes y su SHA-256 es `857fdb62e7093a7e4855adda04044a17893329739431389563b1d78d9a360919`. La comprobación local de entrada da 5.952 con el margen incluido. El permiso de ejecución debe identificar la nueva huella que produzca la aplicación con los pasajes confirmados, sus versiones y el objetivo definitivo.
 
-El ciclo histórico `f8283e725656483cb3261875ae52ddf6` conserva cuatro versiones, con estado `abstained` en la cuarta. VEE-002 sigue pendiente de contraste y revisión científica. [Evidencia VEE-002](contracts/VEE-002.md#continuidad-at-003)
+El investigador confirmó la consulta de los dos pasajes. Se registraron en la copia local `vee002-tce002.sqlite3` mediante el flujo documental de TrazaClara, con el propietario `local` ya existente en la base. El SHA-256 de la copia histórica se mantuvo. El ciclo `f8283e725656483cb3261875ae52ddf6` conserva sus cuatro versiones y el estado `abstained` en la cuarta. VEE-002 sigue pendiente de contraste y revisión científica. [Evidencia VEE-002](contracts/VEE-002.md#continuidad-at-003)
+
+### Solicitud exacta y autorización condicional
+
+- Pregunta `462418dedf1448469ad5ad3f02f0b31b` v1, seguida de `306219f91339465bb239f74737528af1` v1 (conceptual) y `1b0c2733274b4a2f92d43f78c933fcad` v1 (empírico), en ese orden.
+- Objetivo «Delimitar la pregunta central y evaluar si los mecanismos sobre transferencias, salud mental y oportunidades exigen distinguir aspiraciones, expectativas y horizonte vital.»
+- Previsualización HTTP local en `%TEMP%/trazaclara-tce002-preview-gl6bf7oq/solicitud-op01-azure.json`. El cuerpo tiene 5.734 bytes y su SHA-256 es `1bce35a0d75a74835a002acb8e05f2342698941dd2e140f26aef41d4c4804a25`. La estimación conservadora local es 5.990, con el margen incluido. El cuerpo para repetir la previsualización en TrazaClara está en `entrada-trazaclara-op01.json` en el mismo directorio.
+- El investigador autorizó una sola ejecución para esa huella con tope de USD 0,10, condicionada a verificar la tarifa efectiva. La solicitud sigue sin enviarse. La constitución AU1 de la copia conserva su versión 1. El presupuesto monetario se registrará cuando se cumpla la condición.
 
 ## Operación supervisada
 
@@ -38,8 +45,23 @@ La comprobación local usa bytes UTF-8 del JSON completo más un margen de 256. 
 | --- | --- |
 | Solicitud exacta y límites | La prueba HTTP local compara bytes y huella, bloquea cambios de objetivo y orden, rechaza tarifa ausente o superior al tope y verifica consumo. |
 | Referencias y salida inválida | Las pruebas rechazan versiones fuera del contexto y un modelo distinto. El conocimiento permanece en su estado anterior. |
-| Abstención y revisión | La respuesta local sin avance queda revisable sin generar evento. El ciclo histórico mantiene la abstención. |
-| Procedencia | La API distingue el modo y registra el identificador, modelo, consumo y costo cuando están disponibles. Los resultados de prueba pertenecen a bases temporales. |
-| Primera inferencia | Pendiente de `OPENAI_API_KEY` local, tarifa Azure verificada, consulta humana y aprobación del cuerpo definitivo. |
+| Abstención y revisión | Una operación puede terminar sin evento. El ciclo VEE-002 conserva la abstención histórica y registra una versión posterior de preparación documental. |
+| Procedencia | La reserva y el resultado registran simulación, prueba de transporte o inferencia externa. Una prueba de transporte queda fuera de la cola científica, carece de `KnowledgeEvent` y no satisface dependencias del ciclo. |
+| Primera inferencia | La clave del perfil de Windows se verificó con la ficha de Azure y el investigador confirmó los pasajes. La autorización condicional está registrada. La primera respuesta externa sigue pendiente. |
 
-Los cambios están en `openai_transport.py`, `provider.py`, `cognitive.py`, `orchestrator.py`, `server.py` y `tests/test_tce002.py`. Pasaron 42 pruebas Python en el repositorio y en una copia aislada con hashes comprobados. La sintaxis de ambos JavaScript y el recorrido Chromium también pasaron. La copia usó Python 3.11.7 en un entorno virtual sin dependencias de aplicación y Node 22.16.0. GitHub Actions no se ejecutó para este incremento.
+El cierre experimental parte de `c75bf0f924922419967bcc007efad79b3fdf87cb`. Las 46 pruebas Python incluyen el alias y la versión aprobada, la medición declarada, la recuperación de `apim-request-id` y el cercado de una prueba de transporte tanto en la revisión independiente como dentro del plan adaptativo. También se verificaron la sintaxis JavaScript y Chromium. GitHub Actions queda pendiente.
+
+## Preparación adaptativa y compatibilidad
+
+En `vee002-tce002.sqlite3`, el ciclo pasó a `awaiting_analysis` en la versión 5. El plan 1 contiene OP01 y OP05 sin dependencias registradas y permite una tarea de ciclo dentro del límite de 30 tareas de proyecto. El cuerpo de OP01 reproducido desde el candidato coincide con la huella autorizada. La preparación sin permiso activo fue rechazada y dejó cero reservas externas. Quedan por hacer el análisis y el contraste. [Continuidad VEE-002](contracts/VEE-002.md#preparación-de-op01-con-tce-002)
+
+Azure informa capacidad 1, una solicitud por minuto y 1.000 tokens por minuto en el despliegue. La suscripción tiene capacidad libre para el mismo SKU en East US. El ajuste a 10 unidades cubriría la cota local de 5.990 y el máximo de salida de 4.000. La cuota se aplica al consumo de tokens. La cota local se usa para preparar el experimento y el consumo efectivo se verificará con el recibo. [Cuotas de Azure OpenAI](https://learn.microsoft.com/azure/foundry/openai/how-to/quota)
+
+La ficha de Azure devuelve `gpt-6.2-sol-2026-11-17`. Las pruebas locales comprueban el contrato de `service_tier`, consumo, razonamiento, caché y salida estructurada con el alias y la versión aprobada. La compatibilidad efectiva de los campos y parámetros se comprobará con la primera inferencia. Los resultados de prueba llevan `execution_origin=transport_test`.
+
+## Preparación de TCE-003 y LRC-001
+
+- Mantener en el transporte el endpoint, la autenticación local, el envío, el timeout y la normalización de recibos. Extraer en un incremento posterior la política documental y la proyección del contexto específicas de TCE-002.
+- Versionar la configuración experimental con recurso y versión del modelo, límites, modalidad y condiciones de detención. Conservar en el perfil general OP01 sus instrucciones, esquema y validación, con la versión de la operación.
+- Mantener en el orquestador y el núcleo las reglas de selección, permisos, presupuesto y aprobación. Reutilizar la construcción de contexto con políticas explícitas por proyecto.
+- La primera inferencia externa aportará a LRC-001 el cuerpo exacto, la huella, las condiciones de producción, el inventario de insumos, su selección y orden, las exclusiones observables, los identificadores, el consumo, el costo, el resultado y la revisión. Una ejecución aislada valida TCE-002. VEE-002 requiere además el contraste y una decisión científica humana.
