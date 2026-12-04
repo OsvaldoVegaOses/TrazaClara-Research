@@ -66,6 +66,8 @@ class ResearchOrchestrator:
             raise ValueError("Indique el modo efectivo del adaptador.")
         self.provider = required(self.adapter.provider)
         self.model = required(self.adapter.model)
+        if isinstance(self.adapter, GuardedProvider):
+            self.lease = max(self.lease, timedelta(seconds=self.adapter.timeout + 60))
 
     def recommend_operation(self, db, project, actor, data, *, complexity=False):
         if complexity:
@@ -111,10 +113,15 @@ class ResearchOrchestrator:
 
     def preview(self, db, project, actor, data):
         self.research.access(db, project, actor, "execute")
+        if isinstance(self.adapter, GuardedProvider):
+            self.research.access(db, project, actor, "govern")
         request, _ = self.cognitive.request(db, project, actor, data)
         if request is None:
             raise Problem("La operación carece de contexto autorizado.", 409)
-        body = payload(request, self.cognitive.context(db, request))
+        context = self.cognitive.context(db, request)
+        if isinstance(self.adapter, GuardedProvider):
+            return dict(self.adapter.preview(request, context), inventory=request.get("input_inventory"))
+        body = payload(request, context)
         return dict(digest=digest(body), payload=json.loads(body), authorization_required=True)
 
     def check_money(self, db, project, cycle, authorization):
@@ -311,18 +318,21 @@ class ResearchOrchestrator:
             create_event = previous["create_event"]
         subject = r.get(db, "objects", project, task["subject"], task["subject_version"])
         external = None
+        provenance = None
         if task.get("grant"):
             r.access(db, project, actor, "govern")
             if actor != task["request"]["authorized_by"]:
                 raise Problem("La reserva real requiere la identidad que autorizó el contexto.", 403)
-            external = self.adapter.authorize(task["request"], self.cognitive.context(db, task["request"]), task["grant"])
+            context = self.cognitive.context(db, task["request"])
+            external = self.adapter.authorize(task["request"], context, task["grant"])
+            provenance = self.adapter.provenance(task["request"], context)
             self.check_money(db, project, task.get("cycle"), external)
         elif isinstance(self.adapter, GuardedProvider):
             raise Problem("La ejecución real requiere una solicitud TCE autorizada.", 403)
         task.update(state="running", attempts=task["attempts"] + 1, error=None, reservation=dict(
             run_id=new_id(), expires=(now + self.lease).isoformat(), create_event=bool(task.get("cycle")) or create_event,
             provider=self.provider, model=self.model, mode=self.mode, contract_version=2 if task.get("request") else 1,
-            external=external,
+            external=external, request_provenance=provenance,
             context=task["request"]["context"] if task.get("request") else r.references(db, project, [subject])))
         r.audit(db, project, actor, "agent.reserved", task=ident, run=task["reservation"]["run_id"])
         return r.put(db, "tasks", project, actor, task, ident, task["version"] + 1), subject
@@ -331,6 +341,8 @@ class ResearchOrchestrator:
         request = task.get("request")
         if not request:
             return True
+        if task.get("grant") and not isinstance(self.adapter, GuardedProvider):
+            return False
         if self.mode != "simulation" and (not isinstance(self.adapter, GuardedProvider) or not task.get("grant")):
             return False
         if task.get("cycle"):
@@ -363,6 +375,9 @@ class ResearchOrchestrator:
         if external:
             metering = receipt(raw, external)
             task["metering"] = metering
+            response = metering["response"] or {}
+            if response and response.get("state") != "structured_output":
+                error = error or response["state"]
             if not metering["accepted"]:
                 error = error or "unverified_or_over_budget"
         if not self.current_authorization(db, project, task):
@@ -401,9 +416,11 @@ class ResearchOrchestrator:
                 contract_version=reservation["contract_version"], context=reservation["context"],
                 operation=request["operation"] if request else None,
                 operation_version=request["operation_version"] if request else None,
-                instruction_version=1, usage=usage, cost=0 if reservation["mode"] == "simulation" else cost,
+                instruction_version=(reservation.get("request_provenance") or {}).get("instruction_version", 1),
+                usage=usage, cost=0 if reservation["mode"] == "simulation" else cost,
                 cycle=task.get("cycle"), events=events, external=external,
                 metering=task.get("metering"),
+                request_provenance=reservation.get("request_provenance"),
                 supplied_context=dict(refs=reservation["context"], digest=external["digest"] if external else None)), ident)
         except Problem:
             db.execute("ROLLBACK TO agent_result")

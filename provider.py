@@ -9,12 +9,15 @@ from math import isfinite
 from research import Problem
 
 
+def encode(body):
+    return json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+
+
 def payload(request, context):
     fields = ("operation", "operation_version", "objective", "framework", "restrictions")
     permitted = {field: request[field] for field in fields}
     records = [dict(id=item["ref"]["id"], version=item["ref"]["version"], text=item["text"]) for item in context]
-    return json.dumps(dict(permitted, records=records, tools=[], contract_version=2),
-                      ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    return encode(dict(permitted, records=records, tools=[], contract_version=2))
 
 
 def digest(body):
@@ -51,7 +54,28 @@ class GuardedProvider:
         self.provider = provider
         self.model = model
         self.transport = transport
+        grants = tuple(grants)
         self.grants = {grant.id: grant for grant in grants}
+        if len(self.grants) != len(grants):
+            raise ValueError("Las autorizaciones deben tener identificadores únicos.")
+        self.timeout = getattr(transport, "timeout", 30)
+
+    def body(self, request, context):
+        prepare = getattr(self.transport, "prepare", payload)
+        return prepare(request, context)
+
+    def preview(self, request, context):
+        body = self.body(request, context)
+        return dict(digest=digest(body), payload=json.loads(body), canonical_json=body.decode(),
+                    input_token_bound=self.transport.count_input(body), authorization_required=True)
+
+    def provenance(self, request, context):
+        if not getattr(self.transport, "prepare", None):
+            return None
+        preview = self.preview(request, context)
+        preview.pop("payload")
+        return dict(preview, inventory=request.get("input_inventory"),
+                    instruction_version=getattr(self.transport, "instruction_version", 1))
 
     def authorize(self, request, context, ident):
         grant = self.grants.get(ident)
@@ -67,7 +91,10 @@ class GuardedProvider:
                 or not grant.currency.isupper() or not grant.currency.isalpha()
                 or any(type(value) is not int or value < 1 for value in limits)):
             raise Problem("La autorización externa venció o sus límites son inválidos.", 403)
-        body = payload(request, context)
+        validate = getattr(self.transport, "validate_grant", None)
+        if validate:
+            validate(grant)
+        body = self.body(request, context)
         if grant.context_digest != digest(body):
             raise Problem("El contexto efectivo difiere del autorizado.", 403)
         tokens = self.transport.count_input(body)
@@ -78,13 +105,17 @@ class GuardedProvider:
             raise Problem("El costo máximo del transporte excede la autorización.", 409)
         return dict(id=grant.id, provider=grant.provider, model=grant.model, owner=grant.owner, expires=grant.expires,
                     digest=grant.context_digest, currency=grant.currency, ceiling_micros=ceiling,
-                    input_tokens=tokens, max_input_tokens=grant.max_input_tokens, max_output_tokens=grant.max_output_tokens)
+                    input_tokens=tokens, max_input_tokens=grant.max_input_tokens, max_output_tokens=grant.max_output_tokens,
+                    tariff=getattr(self.transport, "tariff_record", None))
 
     def execute_authorized(self, request, context, authorization, run_id):
         current = self.authorize(request, context, authorization["id"])
         if current != authorization:
             raise Problem("Cambió la autorización de la ejecución reservada.", 409)
-        return self.transport.submit(payload(request, context), current, idempotency_key=run_id, timeout=30)
+        body = self.body(request, context)
+        if digest(body) != current["digest"]:
+            raise Problem("El cuerpo cambió después de validarse la autorización.", 409)
+        return self.transport.submit(body, current, idempotency_key=run_id, timeout=self.timeout)
 
 
 def receipt(result, authorization):
@@ -101,4 +132,4 @@ def receipt(result, authorization):
                     and usage["input_tokens"] <= authorization["max_input_tokens"]
                     and usage["output_tokens"] <= authorization["max_output_tokens"])
     return dict(accepted=accepted, usage=usage if valid_usage else None, cost_micros=charged,
-                currency=authorization["currency"])
+                currency=authorization["currency"], response=getattr(result, "response", None))

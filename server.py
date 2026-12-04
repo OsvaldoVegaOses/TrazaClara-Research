@@ -238,6 +238,8 @@ def main():
     parser.add_argument("--seed-vee", action="store_true",
                         help="Carga la propuesta bibliográfica VEE-001 para revisión humana.")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--tce002-config", type=Path,
+                        help="Archivo local de tarifa y autorizaciones exactas de TCE-002.")
     args = parser.parse_args()
     users = json.loads(os.getenv("TRAZACLARA_USERS", "{}"))
     if not isinstance(users, dict):
@@ -247,12 +249,20 @@ def main():
     if (not users or any(not name or name.startswith("agent:") or not isinstance(token, str) or len(token) < 32
                          for name, token in users.items()) or len(set(users.values())) != len(users)):
         parser.error("Configure identidades humanas con tokens distintos de 32 caracteres como mínimo.")
+    adapter = None
+    if args.tce002_config:
+        from openai_transport import load_config
+
+        try:
+            adapter = load_config(args.tce002_config)
+        except ValueError as exc:
+            parser.error(str(exc))
     research = Research(os.getenv("TRAZACLARA_DB", str(ROOT / "trazaclara.sqlite3")))
     if args.seed_vee:
         load_vee001(research, next(iter(users)))
     elif args.seed:
         seed(research, next(iter(users)))
-    with create_server(research, users, args.port) as server:
+    with create_server(research, users, args.port, adapter=adapter) as server:
         print(f"TrazaClara Research · http://127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()
 

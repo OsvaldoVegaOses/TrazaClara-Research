@@ -15,6 +15,7 @@ class ProviderResult:
     output: dict
     usage: dict | None = None
     cost: float | None = None
+    response: dict | None = None
 
 
 class CognitiveAdapter(Protocol):
@@ -62,6 +63,10 @@ class CognitiveEngine:
                        agent=agent, objective=objective, context=context, framework=framework,
                        restrictions=restrictions, tools=[], budget=dict(max_characters=12000, max_cost=0),
                        charter_version=policy["version"] if policy else None, authorized_by=actor)
+        if isinstance(self.adapter, GuardedProvider):
+            scope = getattr(self.adapter.transport, "scope", None)
+            if scope:
+                request = scope(r, db, request, policy)
         self.context(db, request)
         return request, subject
 

@@ -1,5 +1,10 @@
 # Estado de desarrollo
 
+## TCE-002 · Transporte Responses y preparación de OP01
+
+- Está implementado el transporte Azure OpenAI supervisado para `gpt-6.2-sol`. El deployment `gpt-6.2-sol` v`2026-11-17` está `Succeeded` en `osvaldovegaoses-0940-resource` (East US, `DataZoneStandard`, capacidad 1) y soporta Responses API. `OPENAI_API_KEY` no está configurada en el entorno local y no se ha ejecutado inferencia. OP01 requiere además tarifa Azure efectiva, consulta humana de pasajes y autorización del cuerpo exacto. Se conserva la abstención histórica de VEE-002.
+- La verificación local cubre 42 pruebas Python, la sintaxis JavaScript y Chromium. Las pruebas de inferencia usan respuestas locales controladas. [Implementación y criterios TCE-002](TCE-002_IMPLEMENTATION.md).
+
 ## AT-003 · Consolidación cognitiva y adaptativa
 
 - Se conservaron las 32 pruebas de línea base y se añadieron cinco casos AT-003. La suite de 37 pruebas, la sintaxis JavaScript y Chromium se verificaron localmente y en una copia aislada. La migración vigente sigue en SQLite 6. También se verificó en una copia histórica que el ciclo VEE-002 conserva su abstención original.

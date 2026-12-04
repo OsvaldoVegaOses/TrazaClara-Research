@@ -1,5 +1,7 @@
 # TrazaClara Cognitive Engine
 
+TCE-002 añade el transporte OpenAI Responses para OP01 en AU1. El perfil proyecta la pregunta central y los pasajes públicos confirmados, construye los bytes canónicos y exige una autorización de un solo uso vinculada a su huella. La reserva conserva la procedencia de la solicitud y el recibo de ejecución. Las decisiones epistemológicas siguen a cargo del núcleo y la revisión humana. [Alcance y preparación](TCE-002_IMPLEMENTATION.md).
+
 TCE ejecuta operaciones cognitivas de investigación social. El flujo TCE-001 va del objeto versionado a una solicitud OP01 u OP05, la reserva, el adaptador, la validación y una propuesta que el investigador puede revisar. Las pruebas ejercitan ambos códigos y el navegador recorre OP01.
 
 | Responsabilidad | Interfaz actual | Alcance |
