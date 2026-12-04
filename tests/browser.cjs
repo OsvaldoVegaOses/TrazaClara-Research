@@ -90,8 +90,24 @@ async function main() {
     await cognitiveProposal.getByText("Propuesta simulada",{exact:false}).waitFor();
     await click("Triangulación");
     await page.getByRole("heading",{name:"Triangulación",exact:true}).waitFor();
+    await click("Fuentes");
+    await fill("Contenido", "Publicación consultada durante la prueba");
+    await click("Registrar");
+    await fill("Localizador del documento", "Resumen editorial de prueba");
+    await fill("Procedencia y base de acceso", "Texto de la prueba de navegador");
+    await fill("Contenido del documento", "Las oportunidades y las expectativas son distintas.");
+    await click("Registrar documento");
+    const document = page.getByRole("heading",{name:"Resumen registrado",exact:true}).locator("..");
+    await document.getByRole("button",{name:"Ver contenido",exact:true}).click();
+    await document.getByText("Las oportunidades y las expectativas son distintas.",{exact:true}).waitFor();
+    await fill("Localizador del pasaje", "Resumen, frase 1");
+    await fill("Pasaje consultado", "Las oportunidades y las expectativas son distintas.");
+    await document.locator("select[name=consulted]").selectOption("yes");
+    await click("Registrar pasaje consultado");
+    const passage = page.getByRole("heading",{name:"Fragmento",exact:true}).locator("..");
+    await passage.getByText("Las oportunidades y las expectativas son distintas.",{exact:true}).waitFor();
     assert.deepEqual(errors, []);
-    console.log("OK navegador · VEE-001, revisión humana, TCE-001 y navegación CE-002");
+    console.log("OK navegador · VEE-001, revisión humana, TCE-001, CE-002 y registro documental");
   } finally {
     try {
       if (browser) await browser.close();

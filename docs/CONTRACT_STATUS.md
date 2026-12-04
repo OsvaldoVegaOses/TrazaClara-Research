@@ -1,6 +1,37 @@
 # Matriz de implementación y verificación
 
-Revisión de la copia local del 3 de diciembre de 2026, basada en `10131d97` y los cambios de AT-002 y TCE-001. La matriz rastrea requisitos disponibles. La conformidad normativa de CE-004 y CE-005 queda pendiente hasta contar con sus textos íntegros. [Registro de contratos](contracts/README.md).
+La revisión inicial se basó en `10131d97` y el incremento AT-002/TCE-001. La auditoría de continuidad del 4 de diciembre de 2026 parte de `732c4c6`. [Registro de contratos](contracts/README.md).
+
+## Continuidad CE-004 y CE-005
+
+El mandato identifica los dos contratos como v1.0.0. Los originales íntegros y sus secciones normativas no están disponibles. Las siguientes filas se limitan a los requisitos explícitos del mandato. La incorporación documental y el cotejo por sección normativa quedan bloqueados hasta recibir los archivos.
+
+### CE-004 · Complejidad, contingencia e incertidumbre
+
+| Requisito disponible | Archivo y función | Prueba o evidencia | Estado | Brecha |
+| --- | --- | --- | --- | --- |
+| Original v1.0.0 y cotejo de secciones | `docs/contracts/CE-004.md` | Versión anunciada en el mandato | Bloqueado | Incorporar texto íntegro para verificar la correspondencia por sección. |
+| Perfil, incertidumbres, segundo orden y alternativas | `epistemic.py`, `profile` | `test_profile_permissions_and_bibliographic_cycle` y prueba CE-004 | Implementado y verificado | Cobertura de dimensiones según el texto íntegro pendiente. Captura por API. |
+| Fundamentación favorable, contraria, coexistente o indeterminada | `epistemic.grounding` y `evidence.relationship` | Relaciones aceptadas, pendientes, de otra afirmación y de otro alcance en `test_comparable_relations_and_review_alert_preserve_authorization` | Implementado y verificado | Agrupación conservadora por método, alcance y base. La comparabilidad sustantiva entre diseños distintos requiere revisión explícita. |
+| Estatuto, controversia, incertidumbre y autorización diferenciados | `research.object_status`, `Research.review` y `epistemic.profile` | La prueba CE-004 conserva una afirmación autorizada y controvertida, su decisión y su incertidumbre causal | Implementado y verificado | La proyección y el perfil se consultan por separado. |
+| Revisión por cambios de evidencia o relaciones | `Research.alert_review`, `Research.review_link` y `epistemic.alert_profiles` | Alerta con condiciones de la versión afectada. El evento y la autorización conservan su estado | Implementado y verificado | Las condiciones del investigador permanecen como texto para decisión humana. |
+| Lógica difusa, fsQCA y simulación compleja | Alcance del mandato | Fuera del incremento | Postergado conforme al contrato | Requiere un incremento autorizado. |
+
+### CE-005 · Capacidad adaptativa y autonomía investigativa
+
+| Requisito disponible | Archivo y función | Prueba o evidencia | Estado | Brecha |
+| --- | --- | --- | --- | --- |
+| Original v1.0.0 y cotejo de secciones | `docs/contracts/CE-005.md` | Versión anunciada en el mandato | Bloqueado | Incorporar texto íntegro para verificar la correspondencia por sección. |
+| Planificación versionada y selección de alternativas | `Adaptive.diagnose`, `cognitive_candidates` y `queue_cognitive` | Abstención histórica, nuevas versiones y alternativas OP01/OP05 en `test_abstention_reopening_alternatives_and_review` | Parcialmente implementado | Plan supervisado y limitado a la ruta documental. El contraste autónomo permanece pendiente. |
+| Integración con TCE y memoria de operaciones | `ResearchOrchestrator.select_cognitive`, `reserve`, `finish` y `Adaptive.record_task` | Ciclo, tarea, ejecución simulada, propuesta y resultado enlazados. Repetición de la misma alternativa rechazada | Implementado y verificado | TCE real condicionado a autorización. |
+| Detención, abstención y reapertura | `Adaptive.assess_sources` y `decide` | Metadatos rechazados como pasajes, reapertura con resumen consultado, cancelación de una tarea pendiente y límite agotado | Implementado y verificado | La reapertura temprana usa insumos nuevos. Después de una propuesta, exige decisión humana y alternativa disponible. |
+| Presupuestos y permisos efectivos | `Adaptive.charter`, `Research.access`, `CognitiveEngine.request` y `ResearchOrchestrator.current_authorization` | Revisor sin derecho a preparar, dos tareas como máximo en el caso probado, política versionada y modo real bloqueado | Implementado y verificado | El control de costo y tokens de un proveedor externo es un trabajo posterior a la autorización. |
+| Autoridad humana | `Adaptive.decide` y `Research.review` | La reapertura queda bloqueada con una propuesta pendiente. El revisor la resuelve desde el núcleo | Implementado y verificado | Las conclusiones se incorporan mediante revisión del KnowledgeEvent. |
+| Lectura documental y suficiencia según objetivo | `documents.py`, `Adaptive.assess_sources` y `web/app.js` | Captura manual, consulta explícita, pasaje verificable, paráfrasis y memo derivado. Un resumen permite delimitar la pregunta | Implementado y verificado | La pertinencia para cada afirmación exige evaluación humana. La captura manual recibe texto. |
+| Adaptador real de TCE | Puerto `CognitiveAdapter` y prevalidación en `select_cognitive` | `test_tce_real_requires_authorization_before_queue` | Bloqueado | Autorizar proveedor, modelo, costo, operación y contexto transmisible. |
+| Continuidad experimental de VEE-002 | [Protocolo VEE-002](contracts/VEE-002.md) | Abstención histórica y pruebas de reapertura en base temporal | Parcialmente implementado | Consulta justificada por el investigador, análisis real, contraste y revisión de una eventual propuesta. |
+
+## Línea base AT-002 y TCE-001
 
 | Requisito | Componente y archivo | Prueba de aceptación | Estado | Brecha |
 | --- | --- | --- | --- | --- |

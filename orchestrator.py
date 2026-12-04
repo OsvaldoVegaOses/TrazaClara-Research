@@ -71,21 +71,24 @@ class ResearchOrchestrator:
             return self.enqueue(db, project, actor, subject)
         return None
 
-    def select_cognitive(self, db, project, actor, data):
+    def select_cognitive(self, db, project, actor, data, *, cycle=None):
         r = self.research
         r.access(db, project, actor, "execute")
+        if self.mode != "simulation":
+            raise Problem("La conexión TCE real exige autorización de proveedor, modelo, contexto y presupuesto.", 403)
         request, subject = self.cognitive.request(db, project, actor, data)
         if request is None:
             r.audit(db, project, actor, "cognitive.abstained", subject=subject["id"])
             return dict(state="abstained", reason="El objeto carece de una operación TCE habilitada.")
-        identity = sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
+        signature = dict(request, cycle=cycle) if cycle else request
+        identity = sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
         ident = f"tce-{identity}"
         for previous in r.latest(db, "tasks", project):
             if previous["id"] == ident:
                 return previous
         return r.put(db, "tasks", project, actor, dict(
             subject=subject["id"], subject_version=subject["version"], agent=request["agent"],
-            state="queued", attempts=0, request=request), ident)
+            state="queued", attempts=0, request=request, cycle=cycle), ident)
 
     def assist_triangulation(self, db, project, actor, ident, version):
         r = self.research
@@ -215,17 +218,17 @@ class ResearchOrchestrator:
             if previous["mode"] == "real" or task["attempts"] >= self.max_attempts:
                 task["state"] = "review_required" if previous["mode"] == "real" else "failed"
                 task["error"] = "lease_expired"
-                return r.put(db, "tasks", project, actor, task, ident, task["version"] + 1), None
+                updated = r.put(db, "tasks", project, actor, task, ident, task["version"] + 1)
+                self.adaptive.record_task(db, project, actor, updated, None)
+                return updated, None
         elif task["state"] not in {"queued", "retry"}:
             return task, None
-        request = task.get("request")
-        if request and "charter_version" in request:
-            charters = r.latest(db, "charters", project)
-            version = charters[-1]["version"] if charters else None
-            if request["charter_version"] != version or request["operation"] not in Operations(r).enabled(db, project):
-                task.update(state="review_required", error="authorization_changed")
-                r.audit(db, project, actor, "agent.authorization_changed", task=ident)
-                return r.put(db, "tasks", project, actor, task, ident, task["version"] + 1), None
+        if not self.current_authorization(db, project, task):
+            task.update(state="review_required", error="authorization_changed")
+            r.audit(db, project, actor, "agent.authorization_changed", task=ident)
+            updated = r.put(db, "tasks", project, actor, task, ident, task["version"] + 1)
+            self.adaptive.record_task(db, project, actor, updated, None)
+            return updated, None
         previous = task.get("reservation")
         if previous:
             if (previous["mode"], previous["provider"], previous["model"]) != (self.mode, self.provider, self.model):
@@ -233,11 +236,28 @@ class ResearchOrchestrator:
             create_event = previous["create_event"]
         subject = r.get(db, "objects", project, task["subject"], task["subject_version"])
         task.update(state="running", attempts=task["attempts"] + 1, error=None, reservation=dict(
-            run_id=new_id(), expires=(now + self.lease).isoformat(), create_event=create_event,
+            run_id=new_id(), expires=(now + self.lease).isoformat(), create_event=bool(task.get("cycle")) or create_event,
             provider=self.provider, model=self.model, mode=self.mode, contract_version=1,
             context=task["request"]["context"] if task.get("request") else r.references(db, project, [subject])))
         r.audit(db, project, actor, "agent.reserved", task=ident, run=task["reservation"]["run_id"])
         return r.put(db, "tasks", project, actor, task, ident, task["version"] + 1), subject
+
+    def current_authorization(self, db, project, task):
+        request = task.get("request")
+        if not request:
+            return True
+        if self.mode != "simulation":
+            return False
+        if "charter_version" not in request:
+            return True
+        charters = self.research.latest(db, "charters", project)
+        version = charters[-1]["version"] if charters else None
+        try:
+            self.research.access(db, project, request["authorized_by"], "execute")
+        except Problem:
+            return False
+        return (request["charter_version"] == version
+                and request["operation"] in Operations(self.research).enabled(db, project))
 
     def finish(self, db, project, actor, ident, run_id, raw, error):
         r = self.research
@@ -247,6 +267,12 @@ class ResearchOrchestrator:
         reservation = task.get("reservation", {})
         if task["state"] != "running" or reservation.get("run_id") != run_id:
             return task
+        if not self.current_authorization(db, project, task):
+            task.update(state="review_required", error="authorization_changed")
+            r.audit(db, project, actor, "agent.authorization_changed", task=ident)
+            updated = r.put(db, "tasks", project, actor, task, ident, task["version"] + 1)
+            self.adaptive.record_task(db, project, actor, updated, None)
+            return updated
         agent = task["agent"]
         run = None
         db.execute("SAVEPOINT agent_result")
@@ -278,7 +304,7 @@ class ResearchOrchestrator:
                 operation=request["operation"] if request else None,
                 operation_version=request["operation_version"] if request else None,
                 instruction_version=1, usage=usage, cost=0 if reservation["mode"] == "simulation" else cost,
-                events=events), ident)
+                cycle=task.get("cycle"), events=events), ident)
         except Problem:
             db.execute("ROLLBACK TO agent_result")
             task["state"] = ("review_required" if reservation["mode"] == "real" else
@@ -291,4 +317,5 @@ class ResearchOrchestrator:
             r.audit(db, project, actor, "agent.completed", task=ident, run=run_id)
         db.execute("RELEASE agent_result")
         updated = r.put(db, "tasks", project, actor, task, ident, task["version"] + 1)
+        self.adaptive.record_task(db, project, actor, updated, run)
         return run if run else updated

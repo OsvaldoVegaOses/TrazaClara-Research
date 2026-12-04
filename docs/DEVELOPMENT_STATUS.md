@@ -1,5 +1,16 @@
 # Estado de desarrollo
 
+## Continuidad CE-004 y CE-005 · 4 de diciembre de 2026
+
+- El perfil guarda fundamentación a partir de relaciones revisadas sobre la misma versión y compara alcances afines. Una actualización produce una alerta sin cambiar la decisión sobre el objeto. [Matriz de continuidad](CONTRACT_STATUS.md#continuidad-ce-004-y-ce-005).
+- El plan conserva alternativas OP01/OP05, presupuesto, tarea, resultado y propuesta. La preparación TCE es simulada. La reapertura exige insumos pertinentes o una alternativa dentro del presupuesto y la decisión humana aplicable.
+- La API y la interfaz permiten recuperar una publicación abierta por PMCID, incorporar contenido manual y registrar un pasaje consultado. La recuperación real de `PMC10579689.1` se verificó con lectura de vuelta de SQLite. La recuperación dejó el documento capturado, con consulta humana pendiente. [Evidencia documental](contracts/VEE-002.md#continuidad-documental).
+- La suite local aprobó 26 pruebas (21 de la línea base y 5 nuevas). En una copia aislada con SHA-256 de código coincidente, Python 3.11.7 sin paquetes de aplicación, Node 22.16.0 y Playwright 1.58.2, pasaron de nuevo las 26 pruebas, la sintaxis de `web/app.js` y `tests/browser.cjs` y el recorrido Chromium que incluye registro documental. La copia de la base histórica de VEE-002 migró de esquema 4 a 5 y conservó los cuatro cuerpos JSON del ciclo.
+- El job `144763399477` de la ejecución `47250118332`, correspondiente a `732c4c6`, quedó sin pasos ejecutados. GitHub informó bloqueo administrativo por facturación. [Ejecución de GitHub Actions](https://github.com/OsvaldoVegaOses/TrazaClara-Research/actions/runs/47250118332/job/144763399477).
+- Los originales CE-004 v1.0.0 y CE-005 v1.0.0 siguen pendientes de incorporación. La matriz cubre el mandato, con conformidad normativa bloqueada. [Registro de contratos](contracts/README.md).
+
+Archivos de implementación revisados en el incremento `epistemic.py`, `research.py`, `adaptive.py`, `orchestrator.py`, `cognitive.py`, `documents.py`, `server.py` y `web/app.js`. Las pruebas nuevas están en `tests/test_continuity.py`. La migración y la interfaz se comprueban también en las suites existentes.
+
 ## AT-002 y decisión de arquitectura · 3 de diciembre de 2026
 
 La base auditada es `10131d97602c8c32c6a28f8e7da6242e3560af5f`. La copia local ya contenía cambios en curso para TCE, perfiles por objeto, permisos, búsqueda y diagnóstico. El cierre local añadió trazabilidad entre fichas y búsquedas, distinción de procedencia, selección por pregunta, examen de pasajes con abstención y documentación de las interfaces. TrazaClara se ejecutó de forma independiente con SQLite. [ADR 0004](adr/0004-motor-cognitivo-y-orquestador.md) · [Matriz](CONTRACT_STATUS.md).

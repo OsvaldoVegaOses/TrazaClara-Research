@@ -58,7 +58,7 @@ class Research:
         self.path = path
         with self.transaction() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version > 4:
+            if version > 5:
                 raise RuntimeError("La base requiere una versión más reciente de TrazaClara.")
             if version == 0:
                 for table in ("projects", "objects", "events", "decisions", "activity", "tasks", "runs", "links"):
@@ -94,6 +94,11 @@ class Research:
                         db.execute("UPDATE members SET role='owner' WHERE project=? AND rowid=(SELECT min(rowid) FROM members WHERE project=?)",
                                    (row["id"], row["id"]))
                 db.execute("PRAGMA user_version=4")
+            if version < 5:
+                db.execute("""CREATE TABLE documents(
+                    seq INTEGER PRIMARY KEY, project TEXT NOT NULL, id TEXT NOT NULL,
+                    version INTEGER NOT NULL, body TEXT NOT NULL, UNIQUE(project,id,version))""")
+                db.execute("PRAGMA user_version=5")
 
     @contextmanager
     def transaction(self, *, write=True):
@@ -201,7 +206,7 @@ class Research:
                     pending.append(("objects", event["target"]))
         return False
 
-    def object(self, db, project, actor, data, *, catalog_metadata=False):
+    def object(self, db, project, actor, data, *, catalog_metadata=False, documentary=None):
         from evidence import classification
 
         kind = data.get("kind")
@@ -222,6 +227,8 @@ class Research:
             provenance = ("external_verified" if all(
                 ref["provenance"] == "external_verified" for ref in refs if ref["kind"] == "source")
                 else "external_pending")
+        if documentary:
+            provenance = "external_verified"
         ident = data.get("id")
         version = 1
         previous = {}
@@ -249,6 +256,10 @@ class Research:
             item_data["bibliography"] = data["bibliography"]
         elif previous.get("bibliography"):
             item_data["bibliography"] = previous["bibliography"]
+        if documentary:
+            item_data["documentary"] = documentary
+        elif previous.get("documentary"):
+            item_data["provenance"] = "external_pending"
         item = self.put(db, "objects", project, actor, item_data, ident, version)
         trigger = {"source": "source.registered", "fragment": "source.fragmented",
                    "hypothesis": "hypothesis.proposed", "controversy": "controversy.opened",
@@ -262,6 +273,8 @@ class Research:
         return item
 
     def alert_review(self, db, project, actor, item):
+        from epistemic import alert_profiles
+
         affected = {(item["id"], item["version"] - 1)}
         for candidate in self.rows(db, "objects", project):
             dependencies = candidate.get("classification", {}).get("provenance", {}).get("dependencies", [])
@@ -276,6 +289,7 @@ class Research:
                 refs += operation["inputs"] + operation["output"]["counterevidence"]
             if any((ref["id"], ref["version"]) in affected for ref in refs):
                 self.audit(db, project, actor, "review.alert", event=event["id"], evidence=item["id"])
+        alert_profiles(self, db, project, actor, "evidence_updated", affected=affected)
 
     def latest(self, db, table, project):
         return list({row["id"]: row for row in self.rows(db, table, project)}.values())
@@ -415,6 +429,7 @@ class Research:
 
     def link(self, db, project, actor, data):
         from evidence import relationship
+        from epistemic import alert_profiles
 
         kind = required(data.get("kind"))
         if kind not in RELATIONS:
@@ -428,6 +443,7 @@ class Research:
         self.audit(db, project, actor, "evidence.linked", link=link["id"])
         if evidence:
             self.audit(db, project, actor, "evidence.relationship_proposed", link=link["id"])
+            alert_profiles(self, db, project, actor, "relationship_proposed", link=link)
             if kind in {"contradicts", "questions"}:
                 self.audit(db, project, actor, "claim.review_required", claim=right["id"], link=link["id"])
         if kind == "contradicts":
@@ -436,6 +452,8 @@ class Research:
         return link
 
     def review_link(self, db, project, actor, ident, data):
+        from epistemic import alert_profiles
+
         link = self.get(db, "links", project, ident)
         if link["version"] != data.get("version") or link["state"] != "proposed":
             raise Problem("La relación cambió o ya fue revisada.", 409)
@@ -451,4 +469,6 @@ class Research:
                     reason=required(data.get("reason")))
         result = self.put(db, "links", project, actor, link, ident, link["version"] + 1)
         self.audit(db, project, actor, "evidence.reviewed", link=ident, action=action)
+        if result.get("evidence"):
+            alert_profiles(self, db, project, actor, "relationship_reviewed", link=result)
         return result

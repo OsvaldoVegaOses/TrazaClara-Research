@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Protocol
 
 from evidence import mapping, options
 from operations import AGENT_OPERATIONS, CATALOG, Operations
@@ -12,10 +13,20 @@ class ProviderResult:
     cost: float | None = None
 
 
+class CognitiveAdapter(Protocol):
+    mode: str
+    provider: str
+    model: str
+
+    def execute(self, request: dict, context: list[dict]) -> ProviderResult | dict:
+        """Return a structured proposal without modifying the research state."""
+        ...
+
+
 class CognitiveEngine:
     """Construye y valida operaciones. El orquestador conserva los permisos y estados."""
 
-    def __init__(self, research, adapter):
+    def __init__(self, research, adapter: CognitiveAdapter):
         self.research = research
         self.adapter = adapter
 
@@ -38,6 +49,8 @@ class CognitiveEngine:
             raise Problem("La operación admite hasta doce versiones autorizadas.")
         charter = r.latest(db, "charters", project)
         policy = charter[-1] if charter else None
+        if policy and code not in policy["policy"].get("operations", {"OP01", "OP05"}):
+            raise Problem("La constitución vigente no autoriza la operación cognitiva.", 403)
         restrictions = [policy["scope"], policy["ethics"], policy["methodology"], *policy["restrictions"]] if policy else []
         objective = required(data.get("objective"))
         framework = notes(data.get("framework", []))

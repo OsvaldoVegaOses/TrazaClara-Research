@@ -215,6 +215,37 @@ function renderBibliography(view) {
   }
 }
 
+function renderDocuments(view, objects) {
+  const sources = objects.filter(item => item.kind === "source" && !item.simulation_in_foundation);
+  const questions = objectChoices(objects.filter(item => item.kind === "question"));
+  if (sources.length && state.role !== "reviewer") {
+    form(view, [["source","Fuente del documento",objectChoices(sources)],
+      ["level","Contenido incorporado",{abstract:"Resumen",full_text:"Texto completo"}],
+      ["locator","Localizador del documento"],["rights","Procedencia y base de acceso"],
+      ["text","Contenido del documento"]], "Registrar documento", data => save("documents/manual",
+      {...data,source:sources.find(item => item.id === data.source)}));
+    form(view, [["source","Fuente de la publicación",objectChoices(sources)],
+      ["identifier","PMCID de la publicación"],["consent","Enviar el identificador a PubMed Central",{no:"No",yes:"Confirmar"}]],
+      "Recuperar texto abierto", data => save("documents/retrieve",
+      {source:sources.find(item => item.id === data.source),identifier:data.identifier,public_identifier:data.consent === "yes"}));
+  }
+  for (const document of state.documents) {
+    const detail = card(view, document.level === "abstract" ? "Resumen registrado" : "Texto completo registrado",
+      [document.title, document.locator, document.origin, document.license, "v" + document.version].filter(Boolean).join(" · "));
+    const text = element("p");
+    detail.append(button("Ver contenido", async () => {
+      text.textContent = (await api("/" + active + "/documents/" + document.id)).text;
+    }),text);
+    if (state.role !== "reviewer" && document.origin !== "simulation") {
+      form(detail, [["locator","Localizador del pasaje"],["excerpt","Pasaje consultado"],
+        ["paraphrase","Paráfrasis",null,false],["question","Pregunta relacionada",{"":"Sin pregunta",...questions},false],
+        ["consulted","Confirmación de consulta",{no:"Pendiente",yes:"Consultado"}]],
+        "Registrar pasaje consultado", data => save("documents/passage", {...data, document:document.id, version:document.version,
+          consulted:data.consulted === "yes", subjects:objects.filter(item => item.id === data.question)}));
+    }
+  }
+}
+
 function renderAdaptive(view, objects) {
   const questions = objects.filter(item => item.kind === "question");
   const origins = objects.filter(item => ["reflection","question","source"].includes(item.kind));
@@ -225,10 +256,12 @@ function renderAdaptive(view, objects) {
       ["epistemology","Orientación epistemológica"], ["methodology","Método"], ["scope","Alcance"],
       ["ethics","Criterios éticos"], ["review","Condiciones de revisión"], ["reason","Motivo"],
       ["level","Autonomía",{AU0:"Manual",AU1:"Recomendación supervisada"}],
+      ["maxTasks","Máximo de tareas cognitivas",{t1:"1",t2:"2",t3:"3",t4:"4",t5:"5",t0:"0"}],
+      ["operations","Operaciones cognitivas autorizadas",multiple({OP01:"OP01 · Problematización",OP05:"OP05 · Conceptualización"}),false],
       ["catalogs","Catálogos autorizados",multiple({crossref:"Crossref",openalex:"OpenAlex"}),false]],
       "Guardar constitución", data => save("charter", {...data, version:charter?.version || 0,
         questions:questions.filter(item => data.questions.includes(item.id)),
-        policy:{level:data.level,catalogs:data.catalogs}}));
+        policy:{level:data.level,catalogs:data.catalogs,operations:data.operations,max_tasks:Number(data.maxTasks.slice(1))}}));
   }
   if (origins.length && state.role !== "reviewer") form(view,
     [["trigger","Registro inicial",objectChoices(origins)]], "Diagnosticar proyecto",
@@ -251,20 +284,44 @@ function renderAdaptive(view, objects) {
           provider:data.provider, query:data.query, public_query:data.consent === "yes", cycle:cycle.id
         }));
     }
-    if (cycle.search && ["awaiting_sources","awaiting_passages","abstained"].includes(cycle.state)
-        && state.role !== "reviewer") {
+    if (cycle.snapshot.charter === charter?.version &&
+        ["bibliography","inspect"].includes(cycle.selected?.kind) &&
+        ["awaiting_review","awaiting_sources","awaiting_passages","abstained"].includes(cycle.state) && state.role !== "reviewer") {
       const search = latest(state.bibliography).find(item => item.id === cycle.search);
-      const sources = new Set((search?.registrations || []).map(entry => entry.source.id));
-      const passages = objects.filter(item => item.kind === "fragment" && item.provenance === "external_verified"
-        && !item.simulation_in_foundation && item.refs.some(ref => sources.has(ref.id)));
+      const targets = cycle.selected.targets || cycle.snapshot.questions;
+      const candidates = [...(search?.registrations || []).map(entry => entry.source), ...targets];
+      const passages = objects.filter(item => item.kind === "fragment" && item.documentary && !item.simulation_in_foundation
+        && item.refs.some(ref => candidates.some(source => source.id === ref.id && source.version === ref.version)));
       if (passages.length) {
-        form(detail, [["passages","Pasajes consultados",multiple(objectChoices(passages)),false]], "Evaluar pasajes",
+        const options = labels(targets.map(ref => [ref.id, state.objects.find(item =>
+          item.id === ref.id && item.version === ref.version)?.text || ref.id]));
+        form(detail, [["question","Pregunta del análisis",options],["passages","Pasajes consultados",multiple(objectChoices(passages))],
+          ["purpose","Objetivo y pertinencia del contenido"]], "Evaluar pasajes",
           data => save("cycles/" + cycle.id + "/assess",
-            {version:cycle.version,passages:passages.filter(item => data.passages.includes(item.id))}));
+            {version:cycle.version,question:data.question,purpose:data.purpose,
+              passages:passages.filter(item => data.passages.includes(item.id))}));
       } else if (cycle.state !== "abstained") {
         detail.append(button("Registrar falta de pasajes", () => save("cycles/" + cycle.id + "/assess",
           {version:cycle.version,passages:[]})));
       }
+    }
+    const used = cycle.history || [];
+    const budget = cycle.budget?.max_tasks ?? charter?.policy.max_tasks ?? 1;
+    const available = (cycle.analysis_candidates || []).filter(item => !used.some(row => row.candidate.operation === item.operation));
+    for (const entry of used) detail.append(element("p", entry.candidate.operation + " · " + (entry.outcome?.state || "preparada")));
+    if (cycle.snapshot.charter !== charter?.version) continue;
+    if (cycle.state === "awaiting_analysis" && state.role !== "reviewer" && used.length < budget && available.length) {
+      form(detail, [["operation","Operación candidata",labels(available.map(item => [item.operation,item.operation + " · " + item.reason]))],
+        ["reason","Motivo de selección"]], "Preparar simulación del ciclo", data => save("cycles/" + cycle.id + "/prepare",
+        {...data, mode:"simulation", version:cycle.version}));
+    }
+    if (state.role !== "researcher" && ["awaiting_analysis","cognitive_queued","awaiting_human_review","stopped","abstained"].includes(cycle.state)) {
+      const decisions = {};
+      if (cycle.state !== "stopped") decisions.stop = "Detener";
+      if (["awaiting_human_review","stopped"].includes(cycle.state) && used.length < budget && available.length)
+        decisions.reopen = "Reabrir con una alternativa";
+      if (Object.keys(decisions).length) form(detail, [["action","Decisión sobre el ciclo",decisions],["reason","Motivo de decisión"]],
+        "Guardar decisión del ciclo", data => save("cycles/" + cycle.id + "/decide", {...data,version:cycle.version}));
     }
   }
 }
@@ -283,6 +340,17 @@ function renderEvidence(view, objects) {
   if (profile) card(view, "Perfil vigente", [...profile.epistemologies, ...profile.methodologies,
     ...profile.dimensions.map(key => dimensions[key])].join("\n"));
   const claims = objects.filter(o => o.kind === "claim");
+  for (const profile of latest(state.epistemic)) {
+    const subject = state.objects.find(item => item.id === profile.subject.id && item.version === profile.subject.version);
+    const stances = {favorable:"Favorable",contrary:"Contraria",coexisting:"Coexistente",undetermined:"Indeterminada"};
+    const detail = card(view, "Fundamentación · " + stances[profile.grounding?.stance || "undetermined"],
+      subject?.text || profile.subject.id);
+    for (const group of profile.grounding?.groups || [])
+      detail.append(element("p", [stances[group.stance],group.method,group.scope].join(" · ")));
+    if (state.activity.some(row => row.kind === "epistemic.review_required" &&
+        row.profile === profile.id && row.profile_version === profile.version))
+      detail.append(element("p", "Revisión pendiente por cambio de evidencia o relaciones."));
+  }
   if (claims.length) form(view, [["claim","Afirmación",objectChoices(claims)]], "Solicitar evaluación",
     data => save("assessments", {claim:claims.find(o => o.id === data.claim)}));
   for (const assessment of latest(state.assessments)) {
@@ -587,7 +655,10 @@ function render() {
   const filters = {Cuaderno:["reflection"], Fuentes:["source","fragment"],
     "Preguntas e hipótesis":["question","hypothesis","line"]};
   const selected = filters[tab] || Object.keys(kinds);
-  if (tab === "Fuentes") renderBibliography(view);
+  if (tab === "Fuentes") {
+    renderBibliography(view);
+    renderDocuments(view, objects);
+  }
   const choices = Object.fromEntries(selected.map(k => [k,kinds[k]]));
   const sourceChoices = {"":"Sin fuente", ...Object.fromEntries(objects.filter(o => o.kind === "source")
     .map(o => [o.id,o.text.slice(0, 85)]))};
@@ -635,6 +706,14 @@ function render() {
       detail.append(element("p", "Procedencia simulada. Uso exploratorio."));
     if (item.classification?.level) detail.append(element("p", levels[item.classification.level]
       + " · " + item.classification.natures.map(n => natures[n]).join(", ")));
+    if (item.documentary) {
+      detail.append(element("p", (item.documentary.level === "abstract" ? "Resumen consultado" : "Texto completo consultado")
+        + " · " + item.documentary.locator));
+      if (item.documentary.paraphrase)
+        detail.append(element("h4","Paráfrasis"),element("p",item.documentary.paraphrase));
+      if (state.role !== "reviewer") form(detail, [["text","Interpretación del pasaje"]],
+        "Registrar interpretación", data => save("documents/interpretation", {...data,passage:item}));
+    }
     if (tab === "Objetos") detail.append(button("Consultar linaje", async () => {
       const lineage = await api("/" + active + "/objects/" + item.id + "/lineage");
       const trace = card(detail, "Linaje", lineage.objects.map(row => kinds[row.kind] + " v" + row.version + " · "

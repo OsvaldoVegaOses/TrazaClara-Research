@@ -28,6 +28,9 @@ class HTTPFixture:
         self.research = Research(self.path)
         catalog = getattr(self, "catalog_fetch", None)
         options = {"catalog_fetch": catalog} if catalog else {}
+        documents = getattr(self, "document_fetch", None)
+        if documents:
+            options["document_fetch"] = documents
         self.server = create_server(self.research, USERS, 0, adapter=self.adapter, **options)
         self.thread = threading.Thread(target=self.server.serve_forever)
         self.thread.start()

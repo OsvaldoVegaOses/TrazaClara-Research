@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 from evidence import Evidence
 from bibliography import Bibliography, fetch_catalog
+from documents import Documents, fetch_open_work
 from epistemic import profile as epistemic_profile
 from operations import CATALOG, Operations
 from orchestrator import ResearchOrchestrator
@@ -20,12 +21,13 @@ ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/style.css": ("style.css", "text/css")}
 
 
-def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fetch_catalog):
+def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fetch_catalog, document_fetch=fetch_open_work):
     orchestrator = ResearchOrchestrator(research, adapter)
     evidence = Evidence(research)
     operations = Operations(research)
     adaptive = orchestrator.adaptive
     bibliography = Bibliography(research, catalog_fetch)
+    documents = Documents(research, document_fetch)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -61,10 +63,14 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
                     for table in ("objects", "events", "links", "decisions", "activity", "runs", "tasks",
                                   "profiles", "assessments", "triangulations", "operations",
                                   "epistemic", "charters", "cycles", "bibliography")}
+                data["documents"] = [{k: v for k, v in item.items() if k != "text"}
+                                     for item in r.rows(db, "documents", project)]
                 return dict(project=r.get(db, "projects", project, project), catalog=list(CATALOG.values()),
                             role=role, object_status=r.object_status(data["objects"], data["events"], data["links"]), **data)
             if reading and len(tail) == 3 and tail[0] == "objects" and tail[2] == "lineage":
                 return operations.lineage(db, project, tail[1])
+            if reading and len(tail) == 2 and tail[0] == "documents":
+                return r.get(db, "documents", project, tail[1])
             if not reading:
                 if tail == ["charter"]:
                     return adaptive.charter(db, project, actor, data)
@@ -72,10 +78,20 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
                     return adaptive.diagnose(db, project, actor, data)
                 if len(tail) == 3 and tail[0] == "cycles" and tail[2] == "assess":
                     return adaptive.assess_sources(db, project, actor, tail[1], data)
+                if len(tail) == 3 and tail[0] == "cycles" and tail[2] == "prepare":
+                    return adaptive.queue_cognitive(db, project, actor, tail[1], data, orchestrator)
+                if len(tail) == 3 and tail[0] == "cycles" and tail[2] == "decide":
+                    return adaptive.decide(db, project, actor, tail[1], data)
                 if tail == ["cognitive"]:
                     return orchestrator.select_cognitive(db, project, actor, data)
                 if tail == ["bibliography", "register"]:
                     return bibliography.register(db, project, actor, data)
+                if tail == ["documents", "manual"]:
+                    return documents.manual(db, project, actor, data)
+                if tail == ["documents", "passage"]:
+                    return documents.passage(db, project, actor, data)
+                if tail == ["documents", "interpretation"]:
+                    return documents.interpretation(db, project, actor, data)
                 if tail == ["members"]:
                     r.access(db, project, actor, "govern")
                     member, new_role = required(data.get("actor")), required(data.get("role"))
@@ -158,6 +174,9 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
             elif (self.command == "POST" and len(parts) == 6 and parts[:3] == ["", "api", "projects"]
                   and parts[4:] == ["bibliography", "search"]):
                 result = bibliography.search(parts[3], actor, data)
+            elif (self.command == "POST" and len(parts) == 6 and parts[:3] == ["", "api", "projects"]
+                  and parts[4:] == ["documents", "retrieve"]):
+                result = documents.retrieve(parts[3], actor, data)
             else:
                 with research.transaction(write=self.command == "POST") as db:
                     result = self.route(db, actor, parts, data)
