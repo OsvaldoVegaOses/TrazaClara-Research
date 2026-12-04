@@ -1,5 +1,6 @@
 """Versioned documentary captures and human-confirmed passages."""
 import re
+from unicodedata import normalize as unicode_normalize
 from hashlib import sha256
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -21,6 +22,33 @@ class DirectRepository(HTTPRedirectHandler):
 
 def normalize(text):
     return " ".join(text.split())
+
+def identity_words(text):
+    return re.findall(r"\w+", unicode_normalize("NFKC", text or "").casefold())
+
+
+def match_publication(source, work, identifier):
+    known = source.get("bibliography", {})
+    if known.get("doi"):
+        if known["doi"].casefold() != (work.get("doi") or "").casefold():
+            raise Problem("El DOI del documento y el DOI de la ficha difieren.", 409)
+        return "doi"
+    if not known:
+        if identifier in re.findall(r"\bPMC[1-9][0-9]{0,11}\b", source["text"].upper()):
+            return "registered_pmcid"
+        raise Problem("Identifique el PMCID en el registro de la fuente antes de recuperar su texto.", 409)
+    title = identity_words(known.get("title"))
+    if not title or title != identity_words(work.get("title")):
+        raise Problem("El título de la publicación no coincide con la ficha sin DOI.", 409)
+    listed = {words[-1] for author in known.get("authors", []) if (words := identity_words(author))}
+    received = {words[-1] for author in work.get("authors", []) if (words := identity_words(author))}
+    if listed and received:
+        if listed & received:
+            return "title_author"
+        raise Problem("La autoría del documento y la ficha sin DOI no coincide.", 409)
+    if known.get("year") and known["year"] in work.get("years", []):
+        return "title_year"
+    raise Problem("La ficha sin DOI requiere corroboración de autoría o año.", 409)
 
 
 def fetch_open_work(identifier):
@@ -52,8 +80,13 @@ def fetch_open_work(identifier):
     if not text.strip() or len(text) > 200_000:
         raise ValueError("El cuerpo está vacío o supera el límite del documento.")
     title = meta.find("./{*}title-group/{*}article-title")
+    authors = [normalize("".join(name.itertext()))
+               for name in meta.findall("./{*}contrib-group/{*}contrib[@contrib-type='author']/{*}name/{*}surname")]
+    years = [int(node.text) for node in meta.findall("./{*}pub-date/{*}year")
+             if node.text and re.fullmatch(r"[0-9]{4}", node.text.strip())]
     return dict(text=text, url=url, doi=ids.get("doi"), license=license_url,
                 title=normalize("".join(title.itertext())) if title is not None else None,
+                authors=authors, years=years,
                 publication_version=ids.get("pmcid-ver"), original_sha256=sha256(payload).hexdigest())
 
 
@@ -98,20 +131,23 @@ class Documents:
         with r.transaction(write=False) as db:
             r.access(db, project, actor, "search")
             source = self.source(db, project, data.get("source"))
-            known = r.get(db, "objects", project, source["id"], source["version"]).get("bibliography", {})
+            record = r.get(db, "objects", project, source["id"], source["version"])
         try:
             work = self.fetch(identifier)
         except HTTPError as exc:
             raise Problem(f"El repositorio no entregó el documento (HTTP {exc.code}).", 502) from None
         except (OSError, ValueError, ElementTree.ParseError):
             raise Problem("El repositorio no entregó un texto abierto utilizable.", 502) from None
-        if known.get("doi") and known["doi"].casefold() != (work.get("doi") or "").casefold():
-            raise Problem("El DOI del documento y el DOI de la ficha difieren.", 409)
         origin = "pubmed_central" if self.fetch is fetch_open_work else "simulation"
+        if origin == "pubmed_central" or record.get("bibliography", {}).get("doi"):
+            identity = match_publication(record, work, identifier)
+        else:
+            identity = "simulated_fixture"
         with r.transaction() as db:
             r.access(db, project, actor, "search")
             return self.capture(db, project, actor, source,
-                                dict(work, origin=origin, level="full_text", locator=identifier))
+                                dict(work, origin=origin, level="full_text", locator=identifier,
+                                     identity=identity))
 
     def passage(self, db, project, actor, data):
         r = self.r

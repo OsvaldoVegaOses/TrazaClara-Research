@@ -26,6 +26,13 @@ MOVEMENTS = {
     "reduce": ("OP19", "Reducir complejidad mediante selección pertinente", "Delimitar el foco sin descartar el material registrado.",
                "Detenerse si la selección omite contraevidencia o exige cambiar la pregunta autorizada."),
 }
+ALTERNATIVES = {
+    "expand": ("OP02", "OP08", "OP10", "OP13", "OP14", "OP18"),
+    "differentiate": ("OP03", "OP04", "OP06", "OP07", "OP08", "OP09", "OP15"),
+    "integrate": ("OP05", "OP10", "OP11", "OP12", "OP15"),
+    "preserve": ("OP08", "OP13", "OP15", "OP16", "OP18"),
+    "reduce": ("OP01", "OP03", "OP05", "OP06", "OP17"),
+}
 REQUIRED_INPUTS = {
     "expand": "Pregunta o registro inicial y perspectivas por explorar.",
     "differentiate": "Versión del concepto u observación y distinciones candidatas.",
@@ -75,7 +82,9 @@ def plan(r, db, project, actor, data):
     for priority, movement in enumerate(("preserve", "differentiate", "integrate", "expand", "reduce"), 1):
         code, purpose, consequences, stop = MOVEMENTS[movement]
         if bases[movement]:
-            candidates.append(dict(movement=movement, operation=code if code in codes else None,
+            operations = [item for item in (code, *ALTERNATIVES[movement]) if item in codes]
+            candidates.append(dict(movement=movement, operation=next(iter(operations), None),
+                                   initial_operation=code, operations=operations,
                                    priority=priority, purpose=purpose, inputs=list(refs.values()), consequences=consequences,
                                    required_inputs=REQUIRED_INPUTS[movement], stop=stop,
                                    reason=bases[movement], execution="human_review"))

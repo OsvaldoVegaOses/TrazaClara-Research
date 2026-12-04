@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -66,11 +67,13 @@ class Bibliography:
                 if (cycle["state"] != "awaiting_review" or cycle["selected"]["kind"] != "bibliography"
                         or not charter or cycle["snapshot"]["charter"] != charter[-1]["version"]):
                     raise Problem("El ciclo no tiene una búsqueda vigente seleccionada.", 409)
-                cycle = r.put(db, "cycles", project, actor, dict(cycle, state="searching"),
-                              cycle["id"], cycle["version"] + 1)
             attempt = r.put(db, "bibliography", project, actor, dict(
                 state="running", query=query, provider=provider, endpoint=CATALOGS[provider],
-                cycle=cycle["id"] if cycle else None, results=[], registrations=[], mode=self.mode))
+                cycle=cycle["id"] if cycle else None, results=[], registrations=[], mode=self.mode,
+                expires=(datetime.now(timezone.utc) + timedelta(minutes=2)).isoformat()))
+            if cycle:
+                cycle = r.put(db, "cycles", project, actor, dict(cycle, state="searching", search=attempt["id"]),
+                              cycle["id"], cycle["version"] + 1)
         error = None
         try:
             items = self.fetch(provider, query)
@@ -80,16 +83,21 @@ class Bibliography:
             items, error = [], "catalog_unavailable_or_invalid"
         with r.transaction() as db:
             r.access(db, project, actor, "search")
+            current = r.get(db, "bibliography", project, attempt["id"])
+            if current["state"] != "running":
+                return current
             result = r.put(db, "bibliography", project, actor, dict(
                 attempt, state="failed" if error else "completed", error=error, results=items),
                 attempt["id"], attempt["version"] + 1)
             r.audit(db, project, actor, "bibliography.search_recorded", search=result["id"],
                     provider=provider, mode=self.mode, count=len(items), error=error)
             if cycle:
-                r.put(db, "cycles", project, actor, dict(
-                    cycle, state="awaiting_sources" if items else "abstained", search=result["id"],
-                    reason="Resultados de catálogo pendientes de selección." if items else
-                    "La consulta no produjo insumos utilizables."), cycle["id"], cycle["version"] + 1)
+                latest = r.get(db, "cycles", project, cycle["id"])
+                if latest["state"] == "searching" and latest.get("search") == result["id"]:
+                    r.put(db, "cycles", project, actor, dict(
+                        latest, state="awaiting_sources" if items else "abstained", search=result["id"],
+                        reason="Resultados de catálogo pendientes de selección." if items else
+                        "La consulta no produjo insumos utilizables."), latest["id"], latest["version"] + 1)
             return result
 
     def register(self, db, project, actor, data):

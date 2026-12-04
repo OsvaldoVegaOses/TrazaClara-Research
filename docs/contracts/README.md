@@ -11,6 +11,7 @@ La línea base de referencia es `10131d97602c8c32c6a28f8e7da6242e3560af5f`. Git 
 | CE-005 v1.0.0 · Capacidad adaptativa y autonomía investigativa | [Texto íntegro](CE-005.md) | Copia idéntica de `docs/CE-005.md`. Pendiente de ratificación. [Auditoría de las 21 secciones](../CE-005_AUDIT.md). |
 | AT-001 | [ADR 0003](../adr/0003-reserva-y-vigencia.md) | Evidencia histórica de implementación. Falta el texto original de auditoría. |
 | AT-002 | [Segunda auditoría](AT-002.md) | Texto recibido del investigador el 3 de diciembre de 2026. |
+| AT-003 | [Consolidación cognitiva y adaptativa](../AT-003.md) | Texto de auditoría del 4 de diciembre de 2026. [Implementación y LRC-001](../AT-003_IMPLEMENTATION.md). |
 | VEE-001 | [Protocolo de lectura y contraste](VEE-001.md) | Reconstrucción operativa a partir del piloto local y sus fuentes originales. |
 | VEE-002 | [Protocolo y ejecución parcial](VEE-002.md) | Flujo pedido en AT-002 y alcance observado en aplicación. |
 

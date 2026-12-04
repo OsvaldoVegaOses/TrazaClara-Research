@@ -1,5 +1,9 @@
+from datetime import datetime, timedelta, timezone
+
 from evidence import mapping, options
 from operations import Operations
+import planning
+from review_queue import assessment
 from research import Problem, notes, required
 
 
@@ -24,6 +28,18 @@ class Adaptive:
         limit = policy.get("max_tasks", 1)
         if type(limit) is not int or not 0 <= limit <= 5:
             raise Problem("El presupuesto admite entre cero y cinco tareas cognitivas por ciclo.")
+        project_limit = policy.get("max_project_tasks", 30)
+        if type(project_limit) is not int or not 0 <= project_limit <= 1000:
+            raise Problem("El presupuesto de proyecto debe ser un entero entre cero y mil tareas.")
+        real_budget = None
+        if policy.get("real_budget") is not None:
+            real_budget = mapping(policy["real_budget"])
+            amounts = [real_budget.get(key) for key in ("project_micros", "cycle_micros")]
+            currency = required(real_budget.get("currency"))
+            if (len(currency) != 3 or not currency.isascii() or not currency.isalpha() or not currency.isupper()
+                    or any(type(value) is not int or value < 0 for value in amounts) or amounts[1] > amounts[0]):
+                raise Problem("Indique moneda y topes monetarios válidos en unidades de un millonésimo.")
+            real_budget = dict(currency=currency, project_micros=amounts[0], cycle_micros=amounts[1])
         questions = r.references(db, project, data.get("questions", []))
         if not questions or any(ref["kind"] != "question" for ref in questions):
             raise Problem("Seleccione preguntas versionadas para la constitución.")
@@ -32,7 +48,9 @@ class Adaptive:
             epistemology=required(data.get("epistemology")), methodology=required(data.get("methodology")),
             scope=required(data.get("scope")), ethics=required(data.get("ethics")),
             restrictions=notes(data.get("restrictions", [])), review=required(data.get("review")),
-            reason=required(data.get("reason")), policy=dict(level=level, catalogs=search, operations=operations, max_tasks=limit),
+            reason=required(data.get("reason")), policy=dict(level=level, catalogs=search, operations=operations,
+                                                             max_tasks=limit, max_project_tasks=project_limit,
+                                                             real_budget=real_budget),
         ), project, version + 1)
 
     def diagnose(self, db, project, actor, data):
@@ -116,7 +134,8 @@ class Adaptive:
         charters = r.latest(db, "charters", project)
         if (data.get("version") != cycle["version"] or not charters
                 or cycle["snapshot"]["charter"] != charters[-1]["version"]
-                or cycle["state"] not in {"awaiting_review", "awaiting_sources", "awaiting_passages", "abstained"}
+                or cycle["state"] not in {"awaiting_review", "awaiting_sources", "awaiting_passages", "abstained",
+                                         "awaiting_analysis", "stopped"}
                 or (cycle.get("selected") or {}).get("kind") not in {"bibliography", "inspect"}):
             raise Problem("Seleccione un ciclo vigente con evaluación documental pendiente.", 409)
         search = r.get(db, "bibliography", project, cycle["search"]) if cycle.get("search") else {}
@@ -141,8 +160,12 @@ class Adaptive:
         candidates = self.cognitive_candidates(db, project, target, charters[-1], refs, purpose) if refs else []
         if refs and not candidates:
             state, reason = "abstained", "La constitución o el perfil metodológico carecen de una operación habilitada."
+        plan = planning.build(r, db, project, candidates, charters[-1]["policy"], cycle.get("plan")) if candidates else None
         result = r.put(db, "cycles", project, actor, dict(
-            cycle, state=state, reason=reason, passages=refs, purpose=purpose, analysis_candidates=candidates),
+            cycle, state=state, reason=reason, passages=refs, purpose=purpose, analysis_candidates=candidates,
+            plan=plan, documentary_assessment=dict(
+                actor=actor, question=target, passages=refs, rationale=purpose,
+                state="relevant_for_operation" if refs else "insufficient")),
                        ident, cycle["version"] + 1)
         r.audit(db, project, actor, "adaptive_cycle.sources_assessed", cycle=ident, state=state)
         return result
@@ -171,6 +194,24 @@ class Adaptive:
             raise Problem("El ciclo o su autorización cambió. Consulte la versión vigente.", 409)
         return cycle, policy["policy"]
 
+    def revise_plan(self, db, project, actor, ident, data):
+        r = self.r
+        r.access(db, project, actor, "review")
+        cycle, policy = self.current(db, project, ident, data.get("version"))
+        if cycle["state"] not in {"awaiting_analysis", "stopped"} or not cycle.get("analysis_candidates"):
+            raise Problem("El ciclo debe estar disponible para replanificar.", 409)
+        if cycle.get("plan") and not planning.fresh(r, db, project, cycle["plan"]):
+            self.check_plan_inputs(db, project, cycle["analysis_candidates"])
+        plan = planning.build(r, db, project, cycle["analysis_candidates"], policy, cycle.get("plan"), data)
+        result = r.put(db, "cycles", project, actor, dict(cycle, plan=plan), ident, cycle["version"] + 1)
+        r.audit(db, project, actor, "adaptive_cycle.plan_revised", cycle=ident, plan_version=plan["version"])
+        return result
+
+    def check_plan_inputs(self, db, project, candidates):
+        refs = [ref for item in candidates for ref in [item["subject"], *item["inputs"]]]
+        if any(self.r.get(db, "objects", project, ref["id"])["version"] != ref["version"] for ref in refs):
+            raise Problem("Cambió la pregunta o un pasaje. Vuelva a evaluar los insumos del ciclo.", 409)
+
     def queue_cognitive(self, db, project, actor, ident, data, orchestrator):
         r = self.r
         r.access(db, project, actor, "execute")
@@ -178,15 +219,22 @@ class Adaptive:
         history = cycle.get("history", [])
         if cycle["state"] != "awaiting_analysis" or len(history) >= policy.get("max_tasks", 1):
             raise Problem("El ciclo está detenido o agotó su presupuesto de operaciones.", 409)
-        if data.get("mode") != "simulation":
-            raise Problem("Autorice expresamente el modo simulado para esta preparación.", 403)
+        if data.get("mode") != orchestrator.mode:
+            raise Problem("Confirme expresamente el modo de ejecución configurado.", 403)
         candidate = next((item for item in cycle.get("analysis_candidates", [])
                           if item["operation"] == data.get("operation")), None)
         if not candidate or any(row["candidate"] == candidate for row in history):
             raise Problem("Seleccione una operación candidata pendiente.", 409)
+        plan = cycle.get("plan")
+        if not planning.fresh(r, db, project, plan):
+            raise Problem("Cambió el estado utilizado para planificar. Revise el plan.", 409)
+        if not planning.completed_dependencies(candidate, plan, history):
+            raise Problem("La operación tiene dependencias sin evaluación favorable.", 409)
         reason = required(data.get("reason"))
-        task = orchestrator.select_cognitive(db, project, actor, candidate, cycle=cycle["id"])
-        entry = dict(candidate=candidate, task=task["id"], mode="simulation", reason=reason)
+        task_data = dict(candidate, grant=data.get("grant"), plan_version=plan["version"] if plan else None)
+        task = orchestrator.select_cognitive(db, project, actor, task_data, cycle=cycle["id"])
+        entry = dict(candidate=candidate, task=task["id"], mode=orchestrator.mode, reason=reason,
+                     plan_version=plan["version"] if plan else None)
         result = r.put(db, "cycles", project, actor, dict(
             cycle, state="cognitive_queued", selected_analysis=candidate, task=task["id"],
             history=[*history, entry], reason=reason), ident, cycle["version"] + 1)
@@ -201,41 +249,93 @@ class Adaptive:
         r = self.r
         cycle = r.get(db, "cycles", project, task["cycle"])
         history = cycle["history"]
-        outcome = dict(state=task["state"], run=run["id"] if run else None, events=run["events"] if run else [])
+        outcome = dict(state=task["state"], run=run["id"] if run else None, events=run["events"] if run else [],
+                       result=run.get("outcome") if run else None, error=task.get("error"))
         r.put(db, "cycles", project, actor, dict(
             cycle, state="awaiting_human_review", reason="Revise el resultado de la operación.",
             history=[*history[:-1], dict(history[-1], outcome=outcome)]), cycle["id"], cycle["version"] + 1)
 
+    def evaluate(self, db, project, actor, ident, data):
+        r = self.r
+        r.access(db, project, actor, "review")
+        cycle = r.get(db, "cycles", project, ident)
+        history = cycle.get("history", [])
+        if cycle["version"] != data.get("version") or cycle["state"] != "awaiting_human_review":
+            raise Problem("El resultado del ciclo ya no está disponible en esa versión.", 409)
+        last = history[-1]
+        if last.get("assessment"):
+            raise Problem("El resultado ya tiene una evaluación humana.", 409)
+        evaluation = assessment(data, actor)
+        if evaluation["decision"] == "accept_result" and last["outcome"]["state"] != "completed":
+            raise Problem("Una ejecución interrumpida no acredita un resultado satisfactorio.", 409)
+        result = r.put(db, "cycles", project, actor,
+                       dict(cycle, history=[*history[:-1], dict(last, assessment=evaluation)]),
+                       ident, cycle["version"] + 1)
+        r.audit(db, project, actor, "adaptive_cycle.result_evaluated", cycle=ident, assessment=evaluation)
+        return result
+
     def decide(self, db, project, actor, ident, data):
         r = self.r
         r.access(db, project, actor, "review")
-        cycle, policy = self.current(db, project, ident, data.get("version"))
         action, reason = required(data.get("action")), required(data.get("reason"))
+        cycle = r.get(db, "cycles", project, ident)
+        if cycle["version"] != data.get("version"):
+            raise Problem("El ciclo cambió.", 409)
         history = cycle.get("history", [])
-        if cycle["state"] == "awaiting_human_review":
+        previous = cycle["state"]
+        if previous == "awaiting_human_review" and action in {"reopen", "stop"}:
             outcome = history[-1]["outcome"]
             if any(r.get(db, "events", project, event)["state"] not in
                    {"incorporated", "rejected", "reformulation", "superseded"} for event in outcome["events"]):
                 raise Problem("Resuelva antes las propuestas epistemológicas pendientes.", 409)
-        if action == "stop" and cycle["state"] == "cognitive_queued":
+            if not outcome["events"] and not history[-1].get("assessment"):
+                raise Problem("Evalúe el resultado antes de continuar o cerrar este ciclo.", 409)
+        paused_from = None
+        if action == "pause" and previous in {"awaiting_review", "awaiting_sources", "awaiting_analysis", "cognitive_queued"}:
+            if previous == "cognitive_queued" and r.get(db, "tasks", project, cycle["task"])["state"] == "running":
+                raise Problem("Espere el cierre del intento reservado.", 409)
+            state, paused_from = "paused", previous
+        elif action == "resume" and previous == "paused":
+            self.current(db, project, ident, data.get("version"))
+            if not planning.fresh(r, db, project, cycle.get("plan")):
+                raise Problem("Cambió el estado del plan pausado.", 409)
+            state = cycle["paused_from"]
+        elif action in {"stop", "cancel", "recover_search"} and previous == "searching" and cycle.get("search"):
+            attempt = r.get(db, "bibliography", project, cycle["search"])
+            expires = (datetime.fromisoformat(attempt["expires"]) if attempt.get("expires")
+                       else datetime.fromisoformat(attempt["date"]) + timedelta(minutes=2))
+            if attempt["state"] != "running" or (action == "recover_search" and expires > datetime.now(timezone.utc)):
+                raise Problem("La reserva de búsqueda sigue vigente o ya terminó.", 409)
+            recovered = action == "recover_search"
+            r.put(db, "bibliography", project, actor, dict(
+                attempt, state="failed" if recovered else "cancelled",
+                error="lease_expired" if recovered else "human_cancelled"), attempt["id"], attempt["version"] + 1)
+            state = "awaiting_review" if recovered else "cancelled" if action == "cancel" else "stopped"
+        elif action in {"stop", "cancel"} and (previous == "cognitive_queued" or cycle.get("paused_from") == "cognitive_queued"):
             task = r.get(db, "tasks", project, cycle["task"])
             if task["state"] not in {"queued", "retry"}:
                 raise Problem("Espere a que termine el intento reservado.", 409)
             r.put(db, "tasks", project, actor, dict(task, state="cancelled"), task["id"], task["version"] + 1)
             history = [*history[:-1], dict(history[-1], outcome=dict(state="cancelled", run=None, events=[]))]
-            state = "stopped"
-        elif action == "stop" and cycle["state"] in {"awaiting_analysis", "awaiting_human_review", "abstained"}:
-            state = "stopped"
-        elif action == "reopen" and cycle["state"] in {"awaiting_human_review", "stopped"}:
+            state = "cancelled" if action == "cancel" else "stopped"
+        elif action in {"stop", "cancel"} and previous in {"awaiting_review", "awaiting_sources", "awaiting_analysis",
+                                                            "awaiting_human_review", "abstained", "paused"}:
+            state = "cancelled" if action == "cancel" else "stopped"
+        elif action == "reopen" and previous in {"awaiting_human_review", "stopped", "abstained"}:
+            cycle, policy = self.current(db, project, ident, data.get("version"))
             pending = [item for item in cycle.get("analysis_candidates", [])
                        if all(row["candidate"] != item for row in history)]
-            if not pending or len(history) >= policy.get("max_tasks", 1):
+            if pending and len(history) < policy.get("max_tasks", 1):
+                state = "awaiting_analysis"
+            elif not cycle.get("analysis_candidates") and (cycle.get("selected") or {}).get("kind") in {"bibliography", "inspect"}:
+                state = "awaiting_review"
+            else:
                 raise Problem("El ciclo carece de una alternativa dentro del presupuesto vigente.", 409)
-            state = "awaiting_analysis"
         else:
             raise Problem("La decisión no es aplicable al estado del ciclo.", 409)
         result = r.put(db, "cycles", project, actor, dict(
-            cycle, state=state, reason=reason, history=history, decision=dict(action=action, actor=actor, reason=reason)),
+            cycle, state=state, reason=reason, history=history, paused_from=paused_from,
+            decision=dict(action=action, actor=actor, reason=reason)),
             ident, cycle["version"] + 1)
         r.audit(db, project, actor, "adaptive_cycle.human_decision", cycle=ident, action=action, reason=reason)
         return result

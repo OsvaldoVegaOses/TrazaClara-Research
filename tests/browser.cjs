@@ -125,6 +125,9 @@ async function main() {
     await fill("Objetivo de la recomendación", "Conservar las lecturas abiertas.");
     await click("Recomendar movimiento");
     await page.getByRole("heading",{name:"Conservar controversias e incertidumbres",exact:true}).waitFor();
+    await click("Revisión humana");
+    await page.getByRole("heading",{name:"Propuesta epistemológica",exact:true}).first().waitFor();
+    await page.getByRole("heading",{name:"Problematización simulada",exact:true}).waitFor();
     assert.deepEqual(errors, []);
     console.log("OK navegador · VEE-001, revisión humana, TCE-001, CE-002, registro documental y CE-004");
   } finally {

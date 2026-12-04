@@ -1,6 +1,13 @@
 # Estado de desarrollo
 
-## Cierre funcional CE-004 y auditoría CE-005
+## AT-003 · Consolidación cognitiva y adaptativa
+
+- Se conservaron las 32 pruebas de línea base y se añadieron cinco casos AT-003. La suite de 37 pruebas, la sintaxis JavaScript y Chromium se verificaron localmente y en una copia aislada. La migración vigente sigue en SQLite 6. También se verificó en una copia histórica que el ciclo VEE-002 conserva su abstención original.
+- El TCE admite cinco resultados, incluida la insuficiencia de evidencia sin propuesta. CE-005 incorpora revisión consolidada, planes versionados, dependencias, vigencia y presupuestos en el flujo supervisado. El transporte externo está preparado y cuenta con pruebas locales de autorización, consumo, límites e interrupción. [Implementación AT-003](AT-003_IMPLEMENTATION.md).
+- VEE-002 conserva las dos nuevas capturas públicas en una copia de El futuro restringido. El análisis cognitivo real sigue a la espera de autorización completa de proveedor, modelo, contexto y presupuesto. [Evidencia VEE-002](contracts/VEE-002.md#continuidad-at-003).
+- GitHub Actions `47355460841`, correspondiente a `d2d77d6`, quedó sin iniciar por el bloqueo de facturación de la cuenta. La comprobación local cubre la copia de trabajo AT-003. [Trabajo de GitHub Actions](https://github.com/OsvaldoVegaOses/TrazaClara-Research/actions/runs/47355460841/job/145118662760).
+
+## Antecedente · Cierre funcional CE-004 y auditoría CE-005
 
 - CE-004 v1.0.0 cubre el alcance del MVP y los doce criterios de aceptación en la copia local. La vista **Complejidad** reúne perfiles, incertidumbres, observaciones, relaciones y recomendaciones. La revisión humana y la vigencia del conocimiento conservan sus transiciones. [Matriz](CONTRACT_STATUS.md#cierre-funcional-ce-004-v100) · [ADR 0005](adr/0005-modelado-de-complejidad.md).
 - Pasaron 32 pruebas Python, incluidas 6 nuevas de CE-004. En una copia aislada de los archivos de trabajo, con SHA-256 coincidente y un entorno virtual sin dependencias de aplicación, pasaron de nuevo las 32 pruebas, la sintaxis JavaScript y Chromium. SQLite migró de esquema 4 a 6 una copia histórica de VEE-002 y conservó las cuatro versiones del ciclo, incluida la abstención.

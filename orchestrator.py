@@ -4,6 +4,8 @@ import json
 
 from adaptive import Adaptive
 from cognitive import CognitiveEngine, ProviderResult
+import planning
+from provider import GuardedProvider, digest, payload, receipt
 from research import Problem, new_id, required
 from operations import AGENT_OPERATIONS, Operations
 
@@ -45,7 +47,9 @@ class Simulation:
             proposal.update(title="Conceptualización simulada", types=["AV02"], kind="concept",
                             transformation="Distinguir la definición, sus dimensiones y las condiciones de aplicación.",
                             argument="La plantilla presenta una estructura conceptual pendiente de fundamentación.")
-        return dict(output, operation=code, alternatives=["Mantener la formulación original hasta contrastarla."])
+        return dict(output, operation=code, alternatives=["Mantener la formulación original hasta contrastarla."],
+                    outcome=dict(state="advance", justification=proposal["argument"], refs=refs,
+                                 limitations=proposal["limitations"], consequences="Revisar el alcance de la propuesta."))
 
 
 class ResearchOrchestrator:
@@ -78,21 +82,81 @@ class ResearchOrchestrator:
     def select_cognitive(self, db, project, actor, data, *, cycle=None):
         r = self.research
         r.access(db, project, actor, "execute")
-        if self.mode != "simulation":
+        if self.mode != "simulation" and not isinstance(self.adapter, GuardedProvider):
             raise Problem("La conexión TCE real exige autorización de proveedor, modelo, contexto y presupuesto.", 403)
         request, subject = self.cognitive.request(db, project, actor, data)
         if request is None:
             r.audit(db, project, actor, "cognitive.abstained", subject=subject["id"])
             return dict(state="abstained", reason="El objeto carece de una operación TCE habilitada.")
-        signature = dict(request, cycle=cycle) if cycle else request
+        signature = dict(request, cycle=cycle, plan=data.get("plan_version")) if cycle else request
+        grant = None
+        if self.mode == "real":
+            grant = required(data.get("grant")) if data.get("grant") else None
+            r.access(db, project, actor, "govern")
+            context = self.cognitive.context(db, request)
+            authorized = self.adapter.authorize(request, context, grant)
+            signature = dict(signature, grant=grant)
         identity = sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
         ident = f"tce-{identity}"
         for previous in r.latest(db, "tasks", project):
             if previous["id"] == ident:
                 return previous
+        if grant:
+            self.check_money(db, project, cycle, authorized)
+        self.check_task_budget(db, project)
         return r.put(db, "tasks", project, actor, dict(
             subject=subject["id"], subject_version=subject["version"], agent=request["agent"],
-            state="queued", attempts=0, request=request, cycle=cycle), ident)
+            state="queued", attempts=0, request=request, cycle=cycle, plan_version=data.get("plan_version"),
+            grant=grant), ident)
+
+    def preview(self, db, project, actor, data):
+        self.research.access(db, project, actor, "execute")
+        request, _ = self.cognitive.request(db, project, actor, data)
+        if request is None:
+            raise Problem("La operación carece de contexto autorizado.", 409)
+        body = payload(request, self.cognitive.context(db, request))
+        return dict(digest=digest(body), payload=json.loads(body), authorization_required=True)
+
+    def check_money(self, db, project, cycle, authorization):
+        r = self.research
+        charters = r.latest(db, "charters", project)
+        budget = charters[-1]["policy"].get("real_budget") if charters else None
+        if not budget or authorization["currency"] != budget["currency"]:
+            raise Problem("La constitución requiere un presupuesto monetario aprobado para esta moneda.", 403)
+        spent, cycle_spent = 0, 0
+        for task in r.latest(db, "tasks", project):
+            used = (task.get("reservation") or {}).get("external")
+            if not used:
+                continue
+            if used["id"] == authorization["id"]:
+                raise Problem("La autorización de un solo uso ya está reservada.", 409)
+            if used["currency"] == budget["currency"]:
+                actual = (task.get("metering") or {}).get("cost_micros")
+                debit = used["ceiling_micros"] if actual is None else actual
+                spent += debit
+                if cycle and task.get("cycle") == cycle:
+                    cycle_spent += debit
+        ceiling = authorization["ceiling_micros"]
+        if spent + ceiling > budget["project_micros"] or (cycle and cycle_spent + ceiling > budget["cycle_micros"]):
+            raise Problem("La reserva supera el presupuesto monetario vigente.", 409)
+
+    def check_task_budget(self, db, project, pending=None):
+        charters = self.research.latest(db, "charters", project)
+        policy = charters[-1]["policy"] if charters else {}
+        limit = policy.get("max_project_tasks", 30)
+        tasks = [item for item in self.research.latest(db, "tasks", project)
+                 if item.get("request") and not (item["state"] == "cancelled" and item["attempts"] == 0)]
+        if pending is None:
+            over_limit = len(tasks) >= limit
+        else:
+            started = sum(task["attempts"] > 0 for task in tasks)
+            unstarted = sorted((task for task in tasks if not task["attempts"]),
+                               key=lambda task: (task["date"], task["id"]))
+            remaining = max(0, limit - started)
+            over_limit = (sum(item["attempts"] for item in tasks) >= limit * self.max_attempts
+                          or (pending["attempts"] == 0 and pending["id"] not in {task["id"] for task in unstarted[:remaining]}))
+        if over_limit:
+            raise Problem("Se alcanzó el presupuesto de tareas o intentos del proyecto.", 409)
 
     def assist_triangulation(self, db, project, actor, ident, version):
         r = self.research
@@ -198,14 +262,15 @@ class ResearchOrchestrator:
             return task
         reservation = task["reservation"]
         try:
-            raw = (self.cognitive.execute(request, context) if request else
+            raw = (self.cognitive.execute(request, context, reservation) if request else
                    self.adapter.propose(task["agent"], subject, reservation["context"]))
         except Exception:
             raw, error = None, "provider_error"
         else:
             error = None
         with r.transaction() as db:
-            r.access(db, project, actor, "execute")
+            if not reservation.get("external"):
+                r.access(db, project, actor, "execute")
             return self.finish(db, project, actor, ident, reservation["run_id"], raw, error)
 
     def reserve(self, db, project, actor, ident, create_event):
@@ -227,6 +292,12 @@ class ResearchOrchestrator:
                 return updated, None
         elif task["state"] not in {"queued", "retry"}:
             return task, None
+        if task.get("cycle"):
+            cycle = r.get(db, "cycles", project, task["cycle"])
+            if cycle["state"] != "cognitive_queued" or cycle["task"] != ident:
+                raise Problem("El ciclo no habilita la ejecución de esta tarea.", 409)
+        if task.get("request"):
+            self.check_task_budget(db, project, task)
         if not self.current_authorization(db, project, task):
             task.update(state="review_required", error="authorization_changed")
             r.audit(db, project, actor, "agent.authorization_changed", task=ident)
@@ -239,9 +310,19 @@ class ResearchOrchestrator:
                 raise Problem("Recupere esta tarea con el adaptador que inició la ejecución.", 409)
             create_event = previous["create_event"]
         subject = r.get(db, "objects", project, task["subject"], task["subject_version"])
+        external = None
+        if task.get("grant"):
+            r.access(db, project, actor, "govern")
+            if actor != task["request"]["authorized_by"]:
+                raise Problem("La reserva real requiere la identidad que autorizó el contexto.", 403)
+            external = self.adapter.authorize(task["request"], self.cognitive.context(db, task["request"]), task["grant"])
+            self.check_money(db, project, task.get("cycle"), external)
+        elif isinstance(self.adapter, GuardedProvider):
+            raise Problem("La ejecución real requiere una solicitud TCE autorizada.", 403)
         task.update(state="running", attempts=task["attempts"] + 1, error=None, reservation=dict(
             run_id=new_id(), expires=(now + self.lease).isoformat(), create_event=bool(task.get("cycle")) or create_event,
-            provider=self.provider, model=self.model, mode=self.mode, contract_version=1,
+            provider=self.provider, model=self.model, mode=self.mode, contract_version=2 if task.get("request") else 1,
+            external=external,
             context=task["request"]["context"] if task.get("request") else r.references(db, project, [subject])))
         r.audit(db, project, actor, "agent.reserved", task=ident, run=task["reservation"]["run_id"])
         return r.put(db, "tasks", project, actor, task, ident, task["version"] + 1), subject
@@ -250,14 +331,21 @@ class ResearchOrchestrator:
         request = task.get("request")
         if not request:
             return True
-        if self.mode != "simulation":
+        if self.mode != "simulation" and (not isinstance(self.adapter, GuardedProvider) or not task.get("grant")):
             return False
+        if task.get("cycle"):
+            cycle = self.research.get(db, "cycles", project, task["cycle"])
+            plan = cycle.get("plan")
+            if (cycle["state"] != "cognitive_queued" or cycle["task"] != task["id"]
+                    or (plan and task.get("plan_version") != plan["version"])
+                    or not planning.fresh(self.research, db, project, plan)):
+                return False
         if "charter_version" not in request:
             return True
         charters = self.research.latest(db, "charters", project)
         version = charters[-1]["version"] if charters else None
         try:
-            self.research.access(db, project, request["authorized_by"], "execute")
+            self.research.access(db, project, request["authorized_by"], "govern" if task.get("grant") else "execute")
         except Problem:
             return False
         return (request["charter_version"] == version
@@ -271,6 +359,12 @@ class ResearchOrchestrator:
         reservation = task.get("reservation", {})
         if task["state"] != "running" or reservation.get("run_id") != run_id:
             return task
+        external = reservation.get("external")
+        if external:
+            metering = receipt(raw, external)
+            task["metering"] = metering
+            if not metering["accepted"]:
+                error = error or "unverified_or_over_budget"
         if not self.current_authorization(db, project, task):
             task.update(state="review_required", error="authorization_changed")
             r.audit(db, project, actor, "agent.authorization_changed", task=ident)
@@ -308,7 +402,9 @@ class ResearchOrchestrator:
                 operation=request["operation"] if request else None,
                 operation_version=request["operation_version"] if request else None,
                 instruction_version=1, usage=usage, cost=0 if reservation["mode"] == "simulation" else cost,
-                cycle=task.get("cycle"), events=events), ident)
+                cycle=task.get("cycle"), events=events, external=external,
+                metering=task.get("metering"),
+                supplied_context=dict(refs=reservation["context"], digest=external["digest"] if external else None)), ident)
         except Problem:
             db.execute("ROLLBACK TO agent_result")
             task["state"] = ("review_required" if reservation["mode"] == "real" else

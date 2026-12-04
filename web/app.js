@@ -5,7 +5,7 @@ let token, active, state;
 let tab = "Escritorio";
 
 const tabs = ["Escritorio", "Cuaderno", "Fuentes", "Preguntas e hipótesis", "Objetos",
-  "Avances propuestos", "Evidencia y validez", "Complejidad", "Triangulación", "Operaciones", "Historial", "Orquestador"];
+  "Avances propuestos", "Evidencia y validez", "Complejidad", "Triangulación", "Operaciones", "Historial", "Orquestador", "Revisión humana"];
 const kinds = {question:"Pregunta", line:"Línea", reflection:"Reflexión", source:"Fuente",
   fragment:"Fragmento", hypothesis:"Hipótesis", concept:"Concepto", observation:"Observación",
   memo:"Memo", claim:"Afirmación", controversy:"Controversia"};
@@ -246,6 +246,46 @@ function renderDocuments(view, objects) {
   }
 }
 
+const cognitiveOutcomes = {advance:"Propuesta de avance",no_substantive_change:"Sin transformación sustantiva",
+  insufficient_evidence:"Evidencia insuficiente",needs_another_operation:"Requiere otra operación",
+  insufficient_categories:"Categorías insuficientes"};
+
+function reviewResult(parent, route, version) {
+  form(parent, [["decision","Decisión sobre el resultado",{accept_result:"Aceptar resultado",
+    reject_result:"Rechazar resultado",request_follow_up:"Solicitar seguimiento"}],
+    ["adequacy","Adecuación al objetivo",{adequate:"Adecuada",limited:"Limitada",insufficient:"Insuficiente"}],
+    ["reasons","Fundamento de evaluación"],["followUp","Seguimiento, uno por línea",null,false]],
+    "Guardar evaluación", data => save(route,{...data,version,follow_up:lines(data.followUp)}));
+}
+
+function renderReview(view) {
+  const refText = ref => state.objects.find(item => item.id === ref.id && item.version === ref.version)?.text || ref.id;
+  const headings = {cycle:"Ciclo adaptativo",run:"Resultado cognitivo",event:"Propuesta epistemológica",link:"Relación pendiente"};
+  for (const item of state.review_queue) {
+    const detail = card(view,headings[item.kind],item.rationale);
+    for (const ref of item.targets) detail.append(element("p",refText(ref)));
+    if (item.consequences) detail.append(element("p",item.consequences));
+    if (item.outcome) {
+      const result = item.outcome.result || item.outcome;
+      detail.append(element("p",[cognitiveOutcomes[result.state] || result.state, result.justification, result.consequences]
+        .filter(Boolean).join(" · ")));
+    }
+    if (item.kind === "cycle") {
+      const cycle = latest(state.cycles).find(row => row.id === item.id);
+      if (item.outcome && !cycle.history.at(-1).assessment)
+        reviewResult(detail,"cycles/" + item.id + "/evaluate",item.version);
+      else if (!item.outcome) detail.append(button("Abrir ciclo",() => { tab = "Orquestador"; render(); }));
+    }
+    if (item.kind === "run") reviewResult(detail,"runs/" + item.id + "/review",item.version);
+    if (item.kind === "link") detail.append(button("Abrir relaciones",() => { tab = "Objetos"; render(); }));
+    for (const event of item.proposals || []) {
+      const eventCard = card(detail,event.title,event.argument);
+      eventCard.append(button("Abrir propuestas",() => { tab = "Avances propuestos"; render(); }));
+    }
+  }
+  if (!state.review_queue.length) view.append(element("p","No hay elementos de revisión pendientes."));
+}
+
 function renderAdaptive(view, objects) {
   const questions = objects.filter(item => item.kind === "question");
   const origins = objects.filter(item => ["reflection","question","source"].includes(item.kind));
@@ -257,11 +297,14 @@ function renderAdaptive(view, objects) {
       ["ethics","Criterios éticos"], ["review","Condiciones de revisión"], ["reason","Motivo"],
       ["level","Autonomía",{AU0:"Manual",AU1:"Recomendación supervisada"}],
       ["maxTasks","Máximo de tareas cognitivas",{t1:"1",t2:"2",t3:"3",t4:"4",t5:"5",t0:"0"}],
+      ["projectTasks","Máximo de tareas cognitivas del proyecto",null,false],
       ["operations","Operaciones cognitivas autorizadas",multiple({OP01:"OP01 · Problematización",OP05:"OP05 · Conceptualización"}),false],
       ["catalogs","Catálogos autorizados",multiple({crossref:"Crossref",openalex:"OpenAlex"}),false]],
       "Guardar constitución", data => save("charter", {...data, version:charter?.version || 0,
         questions:questions.filter(item => data.questions.includes(item.id)),
-        policy:{level:data.level,catalogs:data.catalogs,operations:data.operations,max_tasks:Number(data.maxTasks.slice(1))}}));
+        policy:{level:data.level,catalogs:data.catalogs,operations:data.operations,max_tasks:Number(data.maxTasks.slice(1)),
+          max_project_tasks:data.projectTasks ? Number(data.projectTasks) : (charter?.policy.max_project_tasks ?? 30),
+          real_budget:charter?.policy.real_budget}}));
   }
   if (origins.length && state.role !== "reviewer") form(view,
     [["trigger","Registro inicial",objectChoices(origins)]], "Diagnosticar proyecto",
@@ -276,7 +319,7 @@ function renderAdaptive(view, objects) {
       }
       detail.append(frontier);
     }
-    if (cycle.state === "awaiting_review" && cycle.selected.kind === "bibliography" && state.role !== "reviewer"
+    if (cycle.state === "awaiting_review" && cycle.selected?.kind === "bibliography" && state.role !== "reviewer"
         && charter?.policy.catalogs.length) {
       form(detail, [["provider","Catálogo autorizado",labels(charter.policy.catalogs.map(name=>[name,name]))],
         ["query","Consulta pública"],["consent","Enviar solo esta consulta",{no:"No",yes:"Confirmar"}]],
@@ -286,7 +329,8 @@ function renderAdaptive(view, objects) {
     }
     if (cycle.snapshot.charter === charter?.version &&
         ["bibliography","inspect"].includes(cycle.selected?.kind) &&
-        ["awaiting_review","awaiting_sources","awaiting_passages","abstained"].includes(cycle.state) && state.role !== "reviewer") {
+        ["awaiting_review","awaiting_sources","awaiting_passages","abstained","awaiting_analysis","stopped"].includes(cycle.state)
+        && state.role !== "reviewer") {
       const search = latest(state.bibliography).find(item => item.id === cycle.search);
       const targets = cycle.selected.targets || cycle.snapshot.questions;
       const candidates = [...(search?.registrations || []).map(entry => entry.source), ...targets];
@@ -300,7 +344,7 @@ function renderAdaptive(view, objects) {
           data => save("cycles/" + cycle.id + "/assess",
             {version:cycle.version,question:data.question,purpose:data.purpose,
               passages:passages.filter(item => data.passages.includes(item.id))}));
-      } else if (cycle.state !== "abstained") {
+      } else if (["awaiting_review","awaiting_sources","awaiting_passages"].includes(cycle.state)) {
         detail.append(button("Registrar falta de pasajes", () => save("cycles/" + cycle.id + "/assess",
           {version:cycle.version,passages:[]})));
       }
@@ -308,17 +352,40 @@ function renderAdaptive(view, objects) {
     const used = cycle.history || [];
     const budget = cycle.budget?.max_tasks ?? charter?.policy.max_tasks ?? 1;
     const available = (cycle.analysis_candidates || []).filter(item => !used.some(row => row.candidate.operation === item.operation));
-    for (const entry of used) detail.append(element("p", entry.candidate.operation + " · " + (entry.outcome?.state || "preparada")));
-    if (cycle.snapshot.charter !== charter?.version) continue;
-    if (cycle.state === "awaiting_analysis" && state.role !== "reviewer" && used.length < budget && available.length) {
+    const current = cycle.snapshot.charter === charter?.version;
+    for (const entry of used) detail.append(element("p", [entry.candidate.operation,
+      cognitiveOutcomes[entry.outcome?.result?.state] || entry.outcome?.state || "preparada",
+      entry.assessment?.reasons].filter(Boolean).join(" · ")));
+    if (cycle.plan) {
+      const dependencies = Object.entries(cycle.plan.dependencies).filter(([,needs]) => needs.length)
+        .map(([operation,needs]) => operation + " requiere " + needs.join(", "));
+      detail.append(element("p",["Plan v" + cycle.plan.version,...dependencies].join(" · ")));
+    }
+    if (current && ["awaiting_analysis","stopped"].includes(cycle.state)
+        && state.role !== "researcher" && cycle.analysis_candidates?.length) {
+      const codes = labels(cycle.analysis_candidates.map(item => [item.operation,item.operation]));
+      form(detail,[["operation","Paso del plan",codes],["after","Prerequisito",{"":"Sin prerequisito",...codes},false],
+        ["reason","Motivo de revisión del plan"]],"Guardar revisión del plan",data => save("cycles/" + cycle.id + "/plan",
+        {version:cycle.version,reason:data.reason,dependencies:{...cycle.plan?.dependencies,
+          [data.operation]:data.after ? [data.after] : []}}));
+    }
+    if (current && cycle.state === "awaiting_analysis" && state.role !== "reviewer" && used.length < budget && available.length) {
       form(detail, [["operation","Operación candidata",labels(available.map(item => [item.operation,item.operation + " · " + item.reason]))],
         ["reason","Motivo de selección"]], "Preparar simulación del ciclo", data => save("cycles/" + cycle.id + "/prepare",
         {...data, mode:"simulation", version:cycle.version}));
     }
-    if (state.role !== "researcher" && ["awaiting_analysis","cognitive_queued","awaiting_human_review","stopped","abstained"].includes(cycle.state)) {
+    if (state.role !== "researcher") {
       const decisions = {};
-      if (cycle.state !== "stopped") decisions.stop = "Detener";
-      if (["awaiting_human_review","stopped"].includes(cycle.state) && used.length < budget && available.length)
+      if (["awaiting_review","awaiting_sources","awaiting_analysis","cognitive_queued"].includes(cycle.state)) decisions.pause = "Pausar";
+      if (current && cycle.state === "paused") decisions.resume = "Reanudar";
+      if (["awaiting_review","awaiting_sources","awaiting_analysis","cognitive_queued","awaiting_human_review",
+        "abstained","searching","paused"].includes(cycle.state)) {
+        decisions.stop = "Detener";
+        decisions.cancel = "Cancelar";
+      }
+      if (cycle.state === "searching" && cycle.search) decisions.recover_search = "Recuperar búsqueda vencida";
+      if (current && ["awaiting_human_review","stopped","abstained"].includes(cycle.state)
+          && ((used.length < budget && available.length) || (!cycle.analysis_candidates?.length && cycle.selected)))
         decisions.reopen = "Reabrir con una alternativa";
       if (Object.keys(decisions).length) form(detail, [["action","Decisión sobre el ciclo",decisions],["reason","Motivo de decisión"]],
         "Guardar decisión del ciclo", data => save("cycles/" + cycle.id + "/decide", {...data,version:cycle.version}));
@@ -403,6 +470,11 @@ function renderComplexity(view, objects) {
     const summary = support?.comparison === "scope_dependent" ? "Fundamentación dependiente del alcance" :
       groundsLabels[support?.status || support?.stance || "undetermined"];
     detail.append(element("p",summary));
+    if (support?.coverage === "partial") {
+      detail.append(element("p","Cobertura parcial por selección explícita."));
+      for (const excluded of support.excluded) detail.append(element("p",
+        ["Fuera de la selección",groundsLabels[excluded.polarity],excluded.scope,excluded.justification].join(" · ")));
+    }
     if (profile.sufficiency?.status && profile.sufficiency.status !== "unassessed")
       detail.append(element("p",(profile.sufficiency.status === "sufficient" ? "Suficiencia revisada" : "Fundamento insuficiente")
         + " · " + profile.sufficiency.reason));
@@ -441,7 +513,8 @@ function renderComplexity(view, objects) {
     const detail = card(view,plan.selected?.purpose || "Abstención",plan.reason);
     const archive = plan.candidates.filter(item => item.movement !== plan.selected?.movement &&
       !plan.archived.some(entry => entry.movement === item.movement));
-    for (const item of plan.candidates) detail.append(element("p",[item.purpose,item.consequences,item.stop].join(" · ")));
+    for (const item of plan.candidates) detail.append(element("p",
+      [item.purpose,item.operations?.join(", "),item.consequences,item.stop].filter(Boolean).join(" · ")));
     if (plan.state === "recommended" && archive.length && state.role !== "reviewer")
       form(detail, [["movement","Alternativa secundaria",labels(archive.map(item => [item.movement,item.purpose]))],
         ["reason","Motivo para archivar"]], "Archivar alternativa", data => save("complexity/" + plan.id + "/archive",
@@ -665,7 +738,7 @@ function renderTriangulation(view, objects) {
 
 function render() {
   const navigation = byId("navigation");
-  navigation.replaceChildren(...tabs.map(name => {
+  navigation.replaceChildren(...tabs.filter(name => name !== "Revisión humana" || state.role !== "researcher").map(name => {
     const node = button(name, () => { tab = name; render(); });
     if (name === tab) node.setAttribute("aria-current", "page");
     return node;
@@ -760,10 +833,14 @@ function render() {
         button(task.state === "running" ? "Consultar o recuperar ejecución" : "Ejecutar simulación",
           () => save("tasks/" + task.id + "/run", {propose:true})));
     }
-    for (const run of state.runs) card(view, run.agent_id + (run.mode === "real" ? " · IA" : " · Simulación"),
-      run.model + " · " + run.uncertainties.join(" · "));
+    for (const run of latest(state.runs)) card(view, run.agent_id + (run.mode === "real" ? " · IA" : " · Simulación"),
+      [run.model,cognitiveOutcomes[run.outcome?.state],run.uncertainties.join(" · ")].filter(Boolean).join(" · "));
     for (const activity of [...state.activity].reverse())
       card(view, activity.kind, activity.actor + " · " + activity.date);
+    return;
+  }
+  if (tab === "Revisión humana") {
+    renderReview(view);
     return;
   }
   if (tab === "Evidencia y validez") {

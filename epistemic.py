@@ -22,10 +22,11 @@ def grounding(r, db, project, subject, relationships):
     """Compare reviewed relations within the same methodological scope."""
     groups, pending, used = {}, [], set()
     selected = relationships
+    relevant = {link["id"]: link for link in r.latest(db, "links", project)
+                if key(link["right"]) == key(subject) and link.get("evidence")}
     if selected is None:
-        relationships = [link for link in r.latest(db, "links", project)
-                         if key(link["right"]) == key(subject) and link.get("evidence")]
-    for pointer in entries({"relationships": relationships}, "relationships"):
+        used.update(relevant)
+    for pointer in entries({"relationships": relationships if selected is not None else []}, "relationships"):
         ident, version = required(pointer.get("id")), pointer.get("version")
         if type(version) is not int or version < 1:
             raise Problem("Identifique la versión de la relación epistemológica.")
@@ -35,6 +36,9 @@ def grounding(r, db, project, subject, relationships):
         if ident in used:
             continue
         used.add(ident)
+    excluded = []
+    for ident, link in relevant.items():
+        version = link["version"]
         evidence = link["evidence"]
         functions = set(evidence["functions"])
         polarity = None
@@ -48,9 +52,13 @@ def grounding(r, db, project, subject, relationships):
         if (link["state"] != "accepted" or not polarity or left["simulation"]
                 or (evidence["dependencies"] and r.has_simulation(db, project, evidence["dependencies"]))
                 or left["provenance"] == "external_pending" or "undetermined" in evidence["basis"]):
-            pending.append(dict(pointer, review=link["state"], functions=evidence["functions"]))
+            if ident in used:
+                pending.append(dict(pointer, review=link["state"], functions=evidence["functions"]))
             continue
         method, scope = evidence["method"], evidence["scope"]
+        if ident not in used:
+            excluded.append(dict(pointer, polarity=polarity, method=method, scope=scope))
+            continue
         basis = tuple(sorted(evidence["basis"]))
         dimensions = evidence.get("scope_dimensions", {})
         comparability = tuple((dimensions.get(field) or "").casefold() for field in SCOPE_FIELDS)
@@ -66,7 +74,8 @@ def grounding(r, db, project, subject, relationships):
     comparison = "scope_dependent" if status is None else "multiple_scopes" if len(result) > 1 else "within_scope"
     return dict(status=status, comparison=comparison,
                 stance=status if status in {"favorable", "contrary", "coexisting"} else "undetermined",
-                groups=result, pending=pending, selection="all" if selected is None else "explicit")
+                groups=result, pending=pending, excluded=excluded, selection="all" if selected is None else "explicit",
+                coverage="registered_relations" if selected is None else "partial")
 
 
 def uncertainty(r, db, project, subject, entry):

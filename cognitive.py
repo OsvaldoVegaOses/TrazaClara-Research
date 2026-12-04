@@ -3,7 +3,11 @@ from typing import Protocol
 
 from evidence import mapping, options
 from operations import AGENT_OPERATIONS, CATALOG, Operations
+from provider import GuardedProvider
 from research import ADVANCES, KINDS, ORIGINAL, RELATIONS, Problem, notes, required
+
+OUTCOMES = {"advance", "no_substantive_change", "insufficient_evidence",
+            "needs_another_operation", "insufficient_categories"}
 
 
 @dataclass(frozen=True)
@@ -26,7 +30,7 @@ class CognitiveAdapter(Protocol):
 class CognitiveEngine:
     """Construye y valida operaciones. El orquestador conserva los permisos y estados."""
 
-    def __init__(self, research, adapter: CognitiveAdapter):
+    def __init__(self, research, adapter: CognitiveAdapter | GuardedProvider):
         self.research = research
         self.adapter = adapter
 
@@ -72,7 +76,9 @@ class CognitiveEngine:
             raise Problem("El contexto excede el presupuesto de caracteres.")
         return records
 
-    def execute(self, request, context):
+    def execute(self, request, context, reservation=None):
+        if isinstance(self.adapter, GuardedProvider) and (reservation or {}).get("external"):
+            return self.adapter.execute_authorized(request, context, reservation["external"], reservation["run_id"])
         if self.adapter.mode != "simulation":
             raise Problem("La ejecución TCE real requiere una configuración de presupuesto autorizada.", 403)
         return self.adapter.execute(request, context)
@@ -83,12 +89,35 @@ class CognitiveEngine:
         if data.get("operation") != request["operation"]:
             raise Problem("La salida no corresponde a la operación reservada.")
         expected = "AV01" if request["operation"] == "OP01" else "AV02"
-        if not result["proposed_knowledge_events"] or any(
-            expected not in event["types"] or not event["refs"] for event in result["proposed_knowledge_events"]
-        ):
-            raise Problem("La operación debe proponer un avance del tipo solicitado con referencias.")
+        events = result["proposed_knowledge_events"]
+        if "outcome" in data:
+            outcome = mapping(data["outcome"])
+            state = options([outcome.get("state")], OUTCOMES)[0]
+            refs = self.output_references(db, request["project"], outcome.get("refs"), request["context"])
+            if not refs:
+                raise Problem("El resultado requiere referencias pertinentes de la solicitud.")
+            result["outcome"] = dict(state=state, refs=refs, justification=required(outcome.get("justification")),
+                                     limitations=notes(outcome.get("limitations")),
+                                     consequences=required(outcome.get("consequences")))
+        elif events:
+            first = events[0]
+            state = "advance"
+            result["outcome"] = dict(state=state, refs=first["refs"], justification=first["argument"],
+                                     limitations=first["limitations"],
+                                     consequences="Someter la transformación propuesta a revisión humana.")
+        else:
+            raise Problem("Registre un resultado explícito para la operación.")
+        if (state == "advance") != bool(events) or any(expected not in event["types"] or not event["refs"] for event in events):
+            raise Problem("Los avances deben corresponder a la operación y tener referencias. Los otros resultados carecen de eventos.")
         result["alternatives"] = notes(data.get("alternatives", []))
         return result
+
+    def output_references(self, db, project, items, context):
+        refs = self.research.references(db, project, items)
+        allowed = {(ref["id"], ref["version"]) for ref in context}
+        if any((ref["id"], ref["version"]) not in allowed for ref in refs):
+            raise Problem("Una referencia del agente queda fuera de su contexto autorizado.")
+        return refs
 
     def validate_output(self, db, project, raw, context):
         data = mapping(raw)
@@ -96,11 +125,7 @@ class CognitiveEngine:
             raise Problem("La salida del agente requiere revisión humana.")
 
         def references(items):
-            refs = self.research.references(db, project, items)
-            allowed = {(ref["id"], ref["version"]) for ref in context}
-            if any((ref["id"], ref["version"]) not in allowed for ref in refs):
-                raise Problem("Una referencia del agente queda fuera de su contexto autorizado.")
-            return refs
+            return self.output_references(db, project, items, context)
 
         def entries(key):
             items = data.get(key)

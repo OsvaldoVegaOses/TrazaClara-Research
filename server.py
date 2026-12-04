@@ -16,6 +16,7 @@ from operations import CATALOG, Operations
 from orchestrator import ResearchOrchestrator
 from pilot import seed
 from research import Problem, Research, required
+import review_queue
 from vee001 import load_vee001
 
 ROOT = Path(__file__).resolve().parent
@@ -68,12 +69,16 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
                                   "complexity_plans", "fuzzy_sets", "memberships", "configurations")}
                 data["documents"] = [{k: v for k, v in item.items() if k != "text"}
                                      for item in r.rows(db, "documents", project)]
+                data["review_queue"] = review_queue.inbox(r, db, project) if role in {"owner", "reviewer"} else []
                 return dict(project=r.get(db, "projects", project, project), catalog=list(CATALOG.values()),
                             role=role, object_status=r.object_status(data["objects"], data["events"], data["links"]), **data)
             if reading and len(tail) == 3 and tail[0] == "objects" and tail[2] == "lineage":
                 return operations.lineage(db, project, tail[1])
             if reading and len(tail) == 2 and tail[0] == "documents":
                 return r.get(db, "documents", project, tail[1])
+            if reading and tail == ["review"]:
+                r.access(db, project, actor, "review")
+                return review_queue.inbox(r, db, project)
             if not reading:
                 if tail == ["charter"]:
                     return adaptive.charter(db, project, actor, data)
@@ -85,8 +90,17 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
                     return adaptive.queue_cognitive(db, project, actor, tail[1], data, orchestrator)
                 if len(tail) == 3 and tail[0] == "cycles" and tail[2] == "decide":
                     return adaptive.decide(db, project, actor, tail[1], data)
+                if len(tail) == 3 and tail[0] == "cycles" and tail[2] == "plan":
+                    return adaptive.revise_plan(db, project, actor, tail[1], data)
+                if len(tail) == 3 and tail[0] == "cycles" and tail[2] == "evaluate":
+                    return adaptive.evaluate(db, project, actor, tail[1], data)
+                if len(tail) == 3 and tail[0] == "runs" and tail[2] == "review":
+                    r.access(db, project, actor, "review")
+                    return review_queue.review_run(r, db, project, actor, tail[1], data)
                 if tail == ["cognitive"]:
                     return orchestrator.select_cognitive(db, project, actor, data)
+                if tail == ["cognitive", "preview"]:
+                    return orchestrator.preview(db, project, actor, data)
                 if tail == ["complexity", "recommend"]:
                     return orchestrator.recommend_operation(db, project, actor, data, complexity=True)
                 if tail == ["epistemic", "sufficiency"]:

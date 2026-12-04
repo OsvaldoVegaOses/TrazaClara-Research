@@ -2,6 +2,19 @@
 
 La revisión inicial se basó en `10131d97` y el incremento AT-002/TCE-001. La auditoría de continuidad del 4 de diciembre de 2026 parte de `732c4c6`. [Registro de contratos](contracts/README.md).
 
+## AT-003 · Estado del incremento
+
+| Requisito | Estado |
+| --- | --- |
+| Salidas TCE sin transformación epistemológica | Implementado. Se validan cinco resultados y la revisión humana puede examinar salidas que carecen de KnowledgeEvent. |
+| Movimientos CE-004 y alcance de la fundamentación | Implementado. Se conservan operaciones alternativas autorizadas y una selección explícita queda marcada como parcial, con relaciones pertinentes excluidas. |
+| Consolidación CE-005 | Incremento supervisado implementado. Incluye bandeja, planes y dependencias versionados, vigencia, controles de ciclo, presupuestos y evaluación de resultados. La autonomía proactiva sigue fuera del alcance. |
+| Proveedor externo | Transporte desacoplado preparado y probado localmente. La ejecución con proveedor contratado espera autorización y configuración efectivas. |
+| VEE-002 | Parcial. Dos nuevas capturas abiertas y abstención histórica conservada. Pendientes consulta confirmada, análisis real, contraste y revisión. |
+| LRC-001 | Propuesta experimental documentada. |
+
+[Implementación de AT-003](AT-003_IMPLEMENTATION.md).
+
 ## Cierre funcional CE-004 v1.0.0
 
 | Secciones | Estado | Implementación y aceptación |
