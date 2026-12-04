@@ -1,8 +1,10 @@
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+import json
 
-from evidence import mapping, options
-from research import ADVANCES, KINDS, ORIGINAL, RELATIONS, Problem, new_id, notes, required
+from adaptive import Adaptive
+from cognitive import CognitiveEngine, ProviderResult
+from research import Problem, new_id, required
 from operations import AGENT_OPERATIONS, Operations
 
 AGENTS = {
@@ -30,11 +32,20 @@ class Simulation:
                     requires_human_review=True)
 
 
-@dataclass(frozen=True)
-class ProviderResult:
-    output: dict
-    usage: dict | None = None
-    cost: float | None = None
+    def execute(self, request, context):
+        refs = [item["ref"] for item in context]
+        output = self.propose(request["agent"], context[0], refs)
+        code = request["operation"]
+        proposal = output["proposed_knowledge_events"][0]
+        if code == "OP01":
+            proposal.update(title="Problematización simulada", types=["AV01"],
+                            transformation="Examinar las condiciones en que cambia el fenómeno planteado.",
+                            argument="La plantilla ilustra una pregunta alternativa que requiere contraste.")
+        else:
+            proposal.update(title="Conceptualización simulada", types=["AV02"], kind="concept",
+                            transformation="Distinguir la definición, sus dimensiones y las condiciones de aplicación.",
+                            argument="La plantilla presenta una estructura conceptual pendiente de fundamentación.")
+        return dict(output, operation=code, alternatives=["Mantener la formulación original hasta contrastarla."])
 
 
 class ResearchOrchestrator:
@@ -44,6 +55,8 @@ class ResearchOrchestrator:
     def __init__(self, research, adapter=None):
         self.research = research
         self.adapter = adapter or Simulation()
+        self.cognitive = CognitiveEngine(research, self.adapter)
+        self.adaptive = Adaptive(research)
         self.mode = self.adapter.mode
         if self.mode not in {"simulation", "real"}:
             raise ValueError("Indique el modo efectivo del adaptador.")
@@ -57,6 +70,22 @@ class ResearchOrchestrator:
         if any(kind == subject["kind"] for kind, _ in AGENTS.values()):
             return self.enqueue(db, project, actor, subject)
         return None
+
+    def select_cognitive(self, db, project, actor, data):
+        r = self.research
+        r.access(db, project, actor, "execute")
+        request, subject = self.cognitive.request(db, project, actor, data)
+        if request is None:
+            r.audit(db, project, actor, "cognitive.abstained", subject=subject["id"])
+            return dict(state="abstained", reason="El objeto carece de una operación TCE habilitada.")
+        identity = sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
+        ident = f"tce-{identity}"
+        for previous in r.latest(db, "tasks", project):
+            if previous["id"] == ident:
+                return previous
+        return r.put(db, "tasks", project, actor, dict(
+            subject=subject["id"], subject_version=subject["version"], agent=request["agent"],
+            state="queued", attempts=0, request=request), ident)
 
     def assist_triangulation(self, db, project, actor, ident, version):
         r = self.research
@@ -154,19 +183,22 @@ class ResearchOrchestrator:
     def run(self, project, actor, ident, create_event):
         r = self.research
         with r.transaction() as db:
-            r.access(db, project, actor)
+            r.access(db, project, actor, "execute")
             task, subject = self.reserve(db, project, actor, ident, create_event)
+            request = task.get("request") if subject is not None else None
+            context = self.cognitive.context(db, request) if request else None
         if subject is None:
             return task
         reservation = task["reservation"]
         try:
-            raw = self.adapter.propose(task["agent"], subject, reservation["context"])
+            raw = (self.cognitive.execute(request, context) if request else
+                   self.adapter.propose(task["agent"], subject, reservation["context"]))
         except Exception:
             raw, error = None, "provider_error"
         else:
             error = None
         with r.transaction() as db:
-            r.access(db, project, actor)
+            r.access(db, project, actor, "execute")
             return self.finish(db, project, actor, ident, reservation["run_id"], raw, error)
 
     def reserve(self, db, project, actor, ident, create_event):
@@ -186,6 +218,14 @@ class ResearchOrchestrator:
                 return r.put(db, "tasks", project, actor, task, ident, task["version"] + 1), None
         elif task["state"] not in {"queued", "retry"}:
             return task, None
+        request = task.get("request")
+        if request and "charter_version" in request:
+            charters = r.latest(db, "charters", project)
+            version = charters[-1]["version"] if charters else None
+            if request["charter_version"] != version or request["operation"] not in Operations(r).enabled(db, project):
+                task.update(state="review_required", error="authorization_changed")
+                r.audit(db, project, actor, "agent.authorization_changed", task=ident)
+                return r.put(db, "tasks", project, actor, task, ident, task["version"] + 1), None
         previous = task.get("reservation")
         if previous:
             if (previous["mode"], previous["provider"], previous["model"]) != (self.mode, self.provider, self.model):
@@ -195,7 +235,7 @@ class ResearchOrchestrator:
         task.update(state="running", attempts=task["attempts"] + 1, error=None, reservation=dict(
             run_id=new_id(), expires=(now + self.lease).isoformat(), create_event=create_event,
             provider=self.provider, model=self.model, mode=self.mode, contract_version=1,
-            context=r.references(db, project, [subject])))
+            context=task["request"]["context"] if task.get("request") else r.references(db, project, [subject])))
         r.audit(db, project, actor, "agent.reserved", task=ident, run=task["reservation"]["run_id"])
         return r.put(db, "tasks", project, actor, task, ident, task["version"] + 1), subject
 
@@ -222,7 +262,9 @@ class ResearchOrchestrator:
                 raise Problem("Consumo del proveedor inválido.")
             if cost is not None and (type(cost) not in {int, float} or not 0 <= cost < float("inf")):
                 raise Problem("Costo del proveedor inválido.")
-            output = self.validate_output(db, project, result.output, reservation["context"])
+            request = task.get("request")
+            output = (self.cognitive.validate_operation(db, request, result.output) if request else
+                      self.cognitive.validate_output(db, project, result.output, reservation["context"]))
             events = []
             if reservation["create_event"]:
                 for proposal in output["proposed_knowledge_events"]:
@@ -233,6 +275,8 @@ class ResearchOrchestrator:
                 **output, run_id=run_id, agent_id=agent, task_id=ident, project_id=project,
                 mode=reservation["mode"], provider=reservation["provider"], model=reservation["model"],
                 contract_version=reservation["contract_version"], context=reservation["context"],
+                operation=request["operation"] if request else None,
+                operation_version=request["operation_version"] if request else None,
                 instruction_version=1, usage=usage, cost=0 if reservation["mode"] == "simulation" else cost,
                 events=events), ident)
         except Problem:
@@ -248,47 +292,3 @@ class ResearchOrchestrator:
         db.execute("RELEASE agent_result")
         updated = r.put(db, "tasks", project, actor, task, ident, task["version"] + 1)
         return run if run else updated
-
-    def validate_output(self, db, project, raw, context):
-        data = mapping(raw)
-        if data.get("requires_human_review") is not True:
-            raise Problem("La salida del agente requiere revisión humana.")
-
-        def references(items):
-            refs = self.research.references(db, project, items)
-            allowed = {(ref["id"], ref["version"]) for ref in context}
-            if any((ref["id"], ref["version"]) not in allowed for ref in refs):
-                raise Problem("Una referencia del agente queda fuera de su contexto autorizado.")
-            return refs
-
-        def entries(key):
-            items = data.get(key)
-            if not isinstance(items, list) or len(items) > 5:
-                raise Problem("Propuestas fuera del contrato.")
-            return [mapping(item) for item in items]
-
-        objects = [
-            dict(kind=options([item.get("kind")], KINDS - ORIGINAL)[0], text=required(item.get("text")),
-                 refs=references(item.get("refs", [])), limitations=notes(item.get("limitations", [])))
-            for item in entries("proposed_objects")
-        ]
-        relationships = []
-        for item in entries("proposed_relationships"):
-            left, right = references([item.get("left"), item.get("right")])
-            relationships.append(dict(
-                kind=options([item.get("kind")], RELATIONS)[0], left=left, right=right,
-                justification=required(item.get("justification")), limitations=notes(item.get("limitations", []))))
-        events = [
-            dict(title=required(item.get("title")), transformation=required(item.get("transformation")),
-                 kind=options([item.get("kind", "memo")], KINDS - ORIGINAL)[0],
-                 types=options(item.get("types", []), ADVANCES, needed=True),
-                 argument=required(item.get("argument")), refs=references(item.get("refs", [])),
-                 counterevidence=references(item.get("counterevidence", [])),
-                 limitations=notes(item.get("limitations", [])))
-            for item in entries("proposed_knowledge_events")
-        ]
-        return dict(source_refs=references(data.get("source_refs")), proposed_objects=objects,
-                    proposed_relationships=relationships, proposed_knowledge_events=events,
-                    counterevidence=references(data.get("counterevidence")), uncertainties=notes(data.get("uncertainties")),
-                    limitations=notes(data.get("limitations")), requires_human_review=True,
-                    recommended_next_actions=notes(data.get("recommended_next_actions")))

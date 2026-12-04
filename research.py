@@ -8,6 +8,14 @@ KINDS = set("question line reflection source fragment concept observation hypoth
 RELATIONS = set("supports contradicts derives_from contextualizes operationalizes responds_to refines supersedes questions relates_to".split())
 ORIGINAL = {"reflection", "source", "fragment", "observation"}
 ADVANCES = {f"AV{i:02}" for i in range(1, 9)}
+ACTION_ROLES = {
+    "read": {"owner", "researcher", "reviewer"},
+    "contribute": {"owner", "researcher"},
+    "review": {"owner", "reviewer"},
+    "govern": {"owner"},
+    "search": {"owner", "researcher"},
+    "execute": {"owner", "researcher"},
+}
 TRANSITIONS = {
     "proposed": {"ground": "grounded", "contrast": "contrasted", "review": "in_review",
                  "accept": "incorporated", "reject": "rejected", "reformulate": "reformulation"},
@@ -50,7 +58,7 @@ class Research:
         self.path = path
         with self.transaction() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version > 3:
+            if version > 4:
                 raise RuntimeError("La base requiere una versión más reciente de TrazaClara.")
             if version == 0:
                 for table in ("projects", "objects", "events", "decisions", "activity", "tasks", "runs", "links"):
@@ -72,6 +80,20 @@ class Research:
                     seq INTEGER PRIMARY KEY, project TEXT NOT NULL, id TEXT NOT NULL,
                     version INTEGER NOT NULL, body TEXT NOT NULL, UNIQUE(project,id,version))""")
                 db.execute("PRAGMA user_version=3")
+            if version < 4:
+                for table in ("epistemic", "charters", "cycles", "bibliography"):
+                    db.execute(f"""CREATE TABLE {table}(
+                        seq INTEGER PRIMARY KEY, project TEXT NOT NULL, id TEXT NOT NULL,
+                        version INTEGER NOT NULL, body TEXT NOT NULL, UNIQUE(project,id,version))""")
+                db.execute("ALTER TABLE members ADD COLUMN role TEXT NOT NULL DEFAULT 'researcher'")
+                for row in self.rows(db, "projects"):
+                    if row.get("actor"):
+                        db.execute("UPDATE members SET role='owner' WHERE project=? AND actor=?",
+                                   (row["id"], row["actor"]))
+                    else:
+                        db.execute("UPDATE members SET role='owner' WHERE project=? AND rowid=(SELECT min(rowid) FROM members WHERE project=?)",
+                                   (row["id"], row["id"]))
+                db.execute("PRAGMA user_version=4")
 
     @contextmanager
     def transaction(self, *, write=True):
@@ -116,15 +138,19 @@ class Research:
     def audit(self, db, project, actor, kind, **details):
         return self.put(db, "activity", project, actor, dict(kind=kind, **details))
 
-    def access(self, db, project, actor):
-        if not db.execute("SELECT 1 FROM members WHERE project=? AND actor=?", (project, actor)).fetchone():
+    def access(self, db, project, actor, action="read"):
+        row = db.execute("SELECT role FROM members WHERE project=? AND actor=?", (project, actor)).fetchone()
+        if not row:
             raise Problem("Proyecto inexistente.", 404)
+        if row[0] not in ACTION_ROLES.get(action, set()):
+            raise Problem("La membresía no autoriza esta acción.", 403)
+        return row[0]
 
     def project(self, db, actor, title, subtitle="", ident=None):
         project = ident or new_id()
         result = self.put(db, "projects", project, actor,
                           dict(title=required(title), subtitle=required(subtitle) if subtitle else ""), project)
-        db.execute("INSERT INTO members VALUES(?,?)", (project, actor))
+        db.execute("INSERT INTO members(project,actor,role) VALUES(?,?,'owner')", (project, actor))
         self.audit(db, project, actor, "project.created")
         return result
 
@@ -175,7 +201,7 @@ class Research:
                     pending.append(("objects", event["target"]))
         return False
 
-    def object(self, db, project, actor, data):
+    def object(self, db, project, actor, data, *, catalog_metadata=False):
         from evidence import classification
 
         kind = data.get("kind")
@@ -211,13 +237,19 @@ class Research:
         profile = (classification(self, db, project, data["classification"]) if "classification" in data
                    else previous.get("classification", {}))
         dependencies = profile.get("provenance", {}).get("dependencies", [])
-        item = self.put(db, "objects", project, actor, dict(
+        item_data = dict(
             kind=kind, text=content, refs=refs, provenance=provenance,
             state="original" if kind in ORIGINAL else "exploratory", mode="exploratory",
             verification=verification, limitations=notes(data.get("limitations", [])),
             classification=profile,
-            simulation_in_foundation=self.has_simulation(db, project, refs + dependencies
-                                                         + ([previous] if previous else []))), ident, version)
+            simulation_in_foundation=(
+                catalog_metadata and data["bibliography"].get("mode") == "simulation"
+                or self.has_simulation(db, project, refs + dependencies + ([previous] if previous else []))))
+        if catalog_metadata:
+            item_data["bibliography"] = data["bibliography"]
+        elif previous.get("bibliography"):
+            item_data["bibliography"] = previous["bibliography"]
+        item = self.put(db, "objects", project, actor, item_data, ident, version)
         trigger = {"source": "source.registered", "fragment": "source.fragmented",
                    "hypothesis": "hypothesis.proposed", "controversy": "controversy.opened",
                    "reflection": "reflection.created"}.get(kind, "object.recorded")
@@ -317,14 +349,18 @@ class Research:
         if action == "resubmit":
             event["transformation"] = required(data.get("transformation"))
             event["argument"] = required(data.get("argument"))
-            if event["target"]:
-                event["before"] = self.get(db, "objects", project, event["target"]["id"])
+            related = self.related_concept(db, project, event)
+            if event["target"] or related:
+                event["before"] = self.get(db, "objects", project, (related or event["target"])["id"])
                 event["target"] = self.references(db, project, [event["before"]])[0]
         if action == "accept":
             from operations import Operations
 
             foundations = Operations(self).foundations(db, project, event.get("operations", []))
             target = event["target"]
+            related = self.related_concept(db, project, event)
+            if related and (not target or target["id"] != related["id"]):
+                raise Problem("Reformule la propuesta sobre el concepto relacionado ya incorporado.", 409)
             if target and self.get(db, "objects", project, target["id"])["version"] != target["version"]:
                 raise Problem("El objeto cambió. Reformule la propuesta.", 409)
             if event.get("mode") == "formal" and event["state"] != "in_review":
@@ -364,6 +400,18 @@ class Research:
         result = self.put(db, "events", project, actor, event, ident, event["version"] + 1)
         self.audit(db, project, actor, "knowledge_event.reviewed", event=ident, action=action)
         return result
+
+    def related_concept(self, db, project, event):
+        def baseline(row):
+            operation = row.get("operation") or {}
+            return (operation.get("baseline") or {}).get("event") if operation.get("concept_relation") == "refines" else None
+
+        if event["kind"] != "concept":
+            return None
+        for row in self.latest(db, "events", project):
+            if row.get("after") and (row["id"] == baseline(event) or baseline(row) == event["id"]):
+                return row["after"]
+        return None
 
     def link(self, db, project, actor, data):
         from evidence import relationship

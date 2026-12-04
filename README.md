@@ -18,6 +18,8 @@ node --check web/app.js
 
 Consulte el [estado del desarrollo](docs/DEVELOPMENT_STATUS.md) y la [arquitectura](docs/ARCHITECTURE.md).
 
+En **Fuentes** se pueden consultar Crossref y OpenAlex con una consulta pública confirmada y registrar fichas seleccionadas. En **Orquestador**, una constitución AU1 permite diagnosticar el proyecto y evaluar los pasajes de un ciclo bibliográfico. En **Operaciones**, TCE-001 permite preparar OP01 u OP05 para ejecución simulada y revisión humana. [Estado de aceptación](docs/CONTRACT_STATUS.md).
+
 Para cargar el piloto bibliográfico en el arranque, use `python -B server.py --seed-vee`.
 En el proyecto **El futuro restringido**, abra **Avances propuestos** y busque **VEE-001**.
 La propuesta incluye pasajes para inspección y queda pendiente de decisión humana.

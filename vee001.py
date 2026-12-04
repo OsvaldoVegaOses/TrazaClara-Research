@@ -1,9 +1,12 @@
 """Carga revisable del piloto bibliográfico supervisado VEE-001."""
 from pilot import seed
+from evidence import Evidence
+from operations import Operations
 
 PROJECT = "piloto-futuro-restringido"
 EVENT = "KE-VEE-001"
 AUTHOR = "agent:codex"
+JENSEN_ROLE = "problematización y delimitación por contraste indirecto"
 QUESTION = ("¿Cómo distinguir capacidad de aspirar, expectativas de futuro y oportunidades "
             "efectivas en contextos de inseguridad social?")
 SOURCES = (
@@ -34,7 +37,7 @@ SOURCES = (
         "Introducción, p. 518. Contraste con el tratamiento diferenciado, pp. 539–540, y discusión, p. 545.",
         "Paráfrasis. En el ensayo con varones de octavo grado en República Dominicana, los retornos "
         "percibidos aumentaron tras ofrecer información. El aumento de escolaridad fue más claro "
-        "entre los menos pobres. Los autores señalan que la diferencia de efectos por ingresos se "
+        "entre los menos pobres. Jensen señala que la diferencia de efectos por ingresos se "
         "distingue estadísticamente para años de escolaridad y que persisten explicaciones alternativas.",
         "statistical",
     ),
@@ -44,10 +47,10 @@ SOURCES = (
 def load_vee001(research, actor):
     seed(research, actor)
     with research.transaction() as db:
-        research.access(db, PROJECT, actor)
+        research.access(db, PROJECT, actor, "contribute")
         prior = next((row for row in research.latest(db, "events", PROJECT) if row["id"] == EVENT), None)
         if prior:
-            return prior
+            return formalize(research, db, actor, prior)
 
         def record(kind, text, **details):
             return research.object(db, PROJECT, AUTHOR, dict(kind=kind, text=text, **details))
@@ -90,7 +93,7 @@ def load_vee001(research, actor):
             argument="La lectura cultural sitúa la exploración de caminos, el modelo económico distingue "
                      "el umbral aspirado, y Jensen permite contrastar percepción de retornos y escolaridad efectiva.",
             refs=[question, reflection, claim, *fragments],
-            counterevidence=[jensen],
+            counterevidence=[],
             operation=dict(protocol="VEE-001", method="lectura bibliográfica supervisada",
                            baseline=dict(event=baseline["id"], version=baseline["version"])),
             origin="bibliographic_pilot",
@@ -101,4 +104,62 @@ def load_vee001(research, actor):
             consequences="Comparar por separado qué futuros se imaginan, qué tan alcanzables parecen y qué "
                          "tiempo, ingresos, servicios o apoyos permiten actuar."), EVENT)
         research.audit(db, PROJECT, actor, "bibliography.pilot_loaded", event=EVENT, sources=len(fragments))
+        return formalize(research, db, actor, event)
+
+
+def formalize(r, db, actor, event):
+    if event["state"] not in {"proposed", "in_review", "grounded", "contrasted"}:
         return event
+    previous = event["operation"]
+    baseline = r.get(db, "events", PROJECT, "KE-002")
+    target = None
+    if baseline["state"] == "incorporated":
+        target = r.get(db, "objects", PROJECT, baseline["after"]["id"])
+    has_target = (event["target"]["id"], event["target"]["version"]) if event["target"] else None
+    needs_target = (target["id"], target["version"]) if target else None
+    if previous.get("readings") and has_target == needs_target:
+        return event
+    procedure = dict(previous)
+    inputs = [ref for ref in event["refs"] if ref["kind"] == "fragment"]
+    if "readings" not in procedure:
+        readings = []
+        claim = next(ref for ref in event["refs"] if ref["kind"] == "claim")
+        links = r.latest(db, "links", PROJECT)
+        for ref, (_, url, locator, summary, _) in zip(inputs, SOURCES, strict=True):
+            fragment = r.get(db, "objects", PROJECT, ref["id"], ref["version"])
+            link = next(row for row in links if row["left"]["id"] == ref["id"]
+                        and row["right"]["id"] == claim["id"] and row["evidence"])
+            readings.append(dict(document=fragment["refs"][0], passage=dict(url=url, locator=locator),
+                                 paraphrase=summary.removeprefix("Paráfrasis. "), interpretation=link["evidence"]["justification"],
+                                 relationship=dict(id=link["id"], version=link["version"], kind=link["kind"])))
+        procedure["readings"] = readings
+    if "triangulation" not in procedure:
+        question = next(ref for ref in event["refs"] if ref["kind"] == "question")
+        case = Evidence(r).propose(db, PROJECT, AUTHOR, dict(
+            subject=question, modalities=["TR03", "TR04"], participation="agent_contrast",
+            participants=[dict(kind="agent", name=AUTHOR, model="asistencia bibliográfica",
+                               context="Pasajes públicos seleccionados de VEE-001")],
+            purpose="Contrastar capacidad de aspirar, expectativas y oportunidades",
+            justification="Delimitar el alcance de la síntesis conceptual.",
+            criteria="Comparar unidad de análisis, método y alcance antes de transferir inferencias.",
+            frameworks=["Capacidad cultural de aspirar", "Umbrales aspirados de formación social"],
+            inputs=[dict(ref=ref, method=method, scale=scale, unit=unit) for ref, method, scale, unit in zip(
+                inputs, ["Lectura antropológica", "Modelo económico", "Ensayo informativo"],
+                ["Cultural", "Distribución de ingresos", "República Dominicana"],
+                ["Trayectorias y normas", "Umbral individual", "Varones de octavo grado"], strict=True)],
+            limitations=["Jensen delimita una inferencia sobre información y escolaridad. "
+                         "La hipótesis sobre protección social sigue abierta."]))
+        operation = Operations(r).create(db, PROJECT, actor, dict(
+            operation="OP05", objective="Revisar las dimensiones de la contracción del horizonte vital",
+            technique="Lectura de pasajes, síntesis conceptual y contraste indirecto", inputs=inputs),
+            prepared_by=AUTHOR)
+        procedure.update(triangulation=dict(id=case["id"], version=case["version"]),
+                         proposed_operation=dict(id=operation["id"], version=operation["version"]),
+                         jensen_role=JENSEN_ROLE,
+                         concept_relation="refines")
+    result = r.put(db, "events", PROJECT, AUTHOR, dict(
+        event, operation=procedure, counterevidence=[],
+        target=r.references(db, PROJECT, [target])[0] if target else None,
+        before=target), EVENT, event["version"] + 1)
+    r.audit(db, PROJECT, actor, "bibliography.pilot_refined", event=EVENT, version=result["version"])
+    return result

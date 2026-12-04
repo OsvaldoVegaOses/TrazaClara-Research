@@ -6,6 +6,10 @@ La ejecución local es explícita. Cada tarea se identifica por proyecto, objeto
 
 El worker autónomo, el despacho durable a partir de todos los acontecimientos y las dependencias entre tareas están pendientes. La aplicación arranca con simulación local. La interfaz de adaptación registra modo, proveedor, modelo, contexto y consumo declarado cuando está disponible.
 
+El diagnóstico adaptativo usa una constitución versionada, preguntas, controversias vigentes, eventos pendientes y pasajes del proyecto. Cada candidato conserva su objetivo, motivo y prioridad. AU0 se abstiene de recomendar. AU1 recomienda bajo supervisión. La búsqueda desde un ciclo exige membresía con permiso de búsqueda, catálogo autorizado, versión vigente de la constitución y confirmación de que la consulta es pública. El examen de pasajes puede registrar una abstención. La replanificación y el despacho de análisis o contraste desde el ciclo siguen pendientes.
+
+La preparación de OP01/OP05 conserva la versión de operación, las referencias exactas y las restricciones autorizadas. La ejecución pasa por la reserva existente. Los cambios de constitución o de habilitación metodológica detienen las solicitudes nuevas ya preparadas. [TCE](COGNITIVE_ENGINE.md).
+
 CE-002 registra propuestas de relaciones, solicitudes de evaluación, autorizaciones y resultados de triangulación, dependencias, divergencias y necesidad de revisión. La asistencia explícita sobre un caso autorizado compara metadatos de método, escala y unidad. Registra preguntas de contraste y dependencias como asistencia simulada. El investigador registra los resultados.
 
 CE-003 recomienda operaciones habilitadas por tipo de objeto y perfil del proyecto. La recomendación puede abstenerse. Una ejecución conserva sus insumos, dependencias y transiciones. Las simulaciones explícitas de OP01 y OP17 comprueban el permiso del agente y dejan el resultado para revisión humana.

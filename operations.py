@@ -75,7 +75,7 @@ class Operations:
         return dict(state="recommended", subject=subject, operations=choices,
                     requires_human_review=True, stop="Revisar el resultado antes de iniciar otra operación.")
 
-    def create(self, db, project, actor, data, *, agent_run=None):
+    def create(self, db, project, actor, data, *, agent_run=None, prepared_by=None):
         r = self.research
         code = options([data.get("operation")], set(CATALOG))[0]
         if code not in CONTRACTS or code not in self.enabled(db, project):
@@ -117,7 +117,8 @@ class Operations:
             tools=notes(data.get("tools", [])), framework=notes(data.get("framework", [])),
             inputs=inputs, parents=parents, state="proposed", output=None,
             triangulation=dict(id=case["id"], version=case["version"]) if case else None,
-            agent_run=agent_run, origin="simulation" if agent_run else "human",
+            agent_run=agent_run, origin="simulation" if agent_run else "bibliographic_pilot" if prepared_by else "human",
+            prepared_by=prepared_by,
             decisions=[], knowledge_events=[]))
         r.audit(db, project, actor, "epistemic_operation.proposed", operation=result["id"])
         return result

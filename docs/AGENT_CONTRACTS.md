@@ -13,3 +13,5 @@ El adaptador local solo recibe el registro del proyecto autorizado y sus referen
 En CE-002, la asistencia simulada del caso integra controles de pertinencia, comparación de metadatos, contraste y auditoría. La participación de agentes queda diferenciada de la revisión humana y la independencia declarada de los insumos.
 
 En CE-003, el catálogo establece una relación de muchos a muchos entre agentes y operaciones. Analista y metodólogo pueden simular OP01. Bibliotecario, contradictor y auditor pueden simular OP17. Las demás autorizaciones del catálogo delimitan el diseño y las operaciones que podrían ejecutar adaptadores futuros. La modalidad manual cuenta con los siete contratos funcionales.
+
+TCE-001 reutiliza la misma interfaz para analista y metodólogo en OP01 y para analista en OP05. El catálogo declara propósito y operaciones habilitadas. La solicitud fija perspectiva, insumos, restricciones, herramientas y presupuesto para cada ejecución. La configuración completa de perfiles reutilizables por agente sigue pendiente. El resultado requiere revisión humana. [Contrato de ejecución y salida](COGNITIVE_ENGINE.md).

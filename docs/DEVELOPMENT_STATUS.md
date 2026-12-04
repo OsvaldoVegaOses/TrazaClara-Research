@@ -1,6 +1,17 @@
 # Estado de desarrollo
 
-## VEE-001 · Piloto bibliográfico
+## AT-002 y decisión de arquitectura · 3 de diciembre de 2026
+
+La base auditada es `10131d97602c8c32c6a28f8e7da6242e3560af5f`. La copia local ya contenía cambios en curso para TCE, perfiles por objeto, permisos, búsqueda y diagnóstico. El cierre local añadió trazabilidad entre fichas y búsquedas, distinción de procedencia, selección por pregunta, examen de pasajes con abstención y documentación de las interfaces. TrazaClara se ejecutó de forma independiente con SQLite. [ADR 0004](adr/0004-motor-cognitivo-y-orquestador.md) · [Matriz](CONTRACT_STATUS.md).
+
+- GitHub Actions `47162673677`. La anotación del job `144454194249` informa que la cuenta está bloqueada por facturación. El job quedó sin pasos ejecutados. El bloqueo requiere atención de la cuenta administradora. [Ejecución](https://github.com/OsvaldoVegaOses/TrazaClara-Research/actions/runs/47162673677/job/144454194249).
+- Verificación limpia. En Windows se copiaron los archivos de trabajo y se compararon sus SHA-256. Se usó un entorno virtual Python 3.11.7 sin paquetes de la aplicación, Node 22.16.0, una instalación nueva de Playwright 1.58.2 y su Chromium 145.0.7632.6. Pasaron 21 pruebas Python, las dos comprobaciones de sintaxis y el recorrido Chromium. El ajuste de selectores de la prueba de navegador corrige un fallo local observado. El runner Ubuntu de GitHub sigue pendiente.
+- VEE-001. Se mantuvo la propuesta pendiente, se separaron las lecturas de las interpretaciones y se registró a Jensen como problematización y delimitación por contraste indirecto. El piloto conserva el linaje de `KE-002` y propone OP05 y triangulación para revisión. En una copia de la base histórica se verificó la migración de esquema 3 a 4, la conservación de la versión 1 y la generación idempotente de la versión 2 propuesta. [Protocolo](contracts/VEE-001.md).
+- OpenAlex y Crossref. Ambos devolvieron cinco fichas en la aplicación. Se registraron dos fichas explícitamente con procedencia y acceso a metadatos. VEE-002 documentó la abstención por falta de pasajes consultados. [Ejecución parcial](contracts/VEE-002.md).
+- TCE-001. OP01/OP05 pasan por reserva, validación y propuesta revisable con simulación identificada. En la copia temporal de El futuro restringido se ejecutó OP01 y quedó una propuesta simulada pendiente. La ejecución real y la configuración completa de perfiles cognitivos siguen pendientes. [Motor cognitivo](COGNITIVE_ENGINE.md).
+- CE-004 y CE-005. La funcionalidad verificada cubre las prioridades disponibles de AT-002. Se necesitan los textos completos y sus versiones para declarar conformidad. [Registro de contratos](contracts/README.md).
+
+## VEE-001 · Antecedentes de la primera carga
 
 La primera búsqueda fue dirigida por concepto y título. Se usaron las consultas `Appadurai capacity to aspire navigational capacity`, `Genicot Ray Aspirations and Inequality 2017` y `Robert Jensen perceived returns to education demand schooling Dominican Republic`. Se seleccionaron obras primarias con pasajes públicos y localizables para contrastar dos enfoques conceptuales con un resultado empírico. El corpus es intencional.
 
@@ -8,7 +19,7 @@ La primera búsqueda fue dirigida por concepto y título. Se usaron las consulta
 - Genicot y Ray (2017), p. 490. Formación social de umbrales aspirados dentro de un modelo económico. [Artículo](https://pages.nyu.edu/debraj/Papers/GenicotRayAsp.pdf#page=3).
 - Jensen (2010), pp. 518, 539–540 y 545. Cambios en retornos percibidos y en escolaridad, con cautelas sobre diferencias por ingreso y población estudiada. [Introducción](https://www.povertyactionlab.org/sites/default/files/research-paper/518%20perceived%20returns%20to%20schooling%20QJE2010.pdf#page=4) · [Resultados por ingresos](https://www.povertyactionlab.org/sites/default/files/research-paper/518%20perceived%20returns%20to%20schooling%20QJE2010.pdf#page=25) · [Discusión](https://www.povertyactionlab.org/sites/default/files/research-paper/518%20perceived%20returns%20to%20schooling%20QJE2010.pdf#page=31).
 
-`python -B server.py --seed-vee` carga el caso de forma idempotente. Registra tres fichas, tres paráfrasis localizadas, tres vínculos y `KE-VEE-001` con referencia a la versión de KE-002 que motivó la revisión. La hipótesis causal sobre protección social queda abierta. La búsqueda se hizo mediante consulta web asistida. Los conectores bibliográficos y el ciclo adaptativo de aplicación siguen pendientes.
+`python -B server.py --seed-vee` carga el caso de forma idempotente. Registra tres fichas, tres paráfrasis localizadas, tres vínculos y `KE-VEE-001` con referencia a la versión de KE-002 que motivó la revisión. La hipótesis causal sobre protección social queda abierta. La búsqueda de este piloto se hizo mediante consulta web asistida.
 
 Se verificó la lectura de `KE-VEE-001` en estado propuesto al reabrir la base local `vee001.sqlite3`. La suite aprobó 19 pruebas. Chromium comprobó que el evento se presenta pendiente y que sus pasajes permiten identificar el documento consultado.
 
@@ -16,9 +27,8 @@ Se verificó la lectura de `KE-VEE-001` en estado propuesto al reabrir la base l
 
 - A. La cola reserva cada intento con un identificador y vencimiento. Ejecuta el adaptador fuera de SQLite y solo persiste el resultado del intento vigente. Las consultas HTTP usan transacciones de solo lectura. Los intentos simulados vencidos pueden recuperarse dentro del límite de tres. Una interrupción ambigua de un intento real se deriva a revisión para evitar repetir la llamada.
 - B. El proyecto y el linaje distinguen registros originales, exploratorios, autorizados y versiones superadas. La controversia se muestra aparte para conservar el estatuto de una afirmación discutida. Las incorporaciones formales requieren abrir la revisión del evento y aprobar sus operaciones de fundamento.
-- C/E. El respaldo empírico exige un registro clasificado y conserva la marca de simulación a través de las derivaciones declaradas. La validación se aplica al proponer y al revisar la relación. Las relaciones indeterminadas siguen disponibles. La ejecución registra modo, proveedor, modelo, versión de contrato, contexto autorizado y consumo disponible. El modo real se verificó con un adaptador de prueba local.
-- CI. Se agregó el workflow para Python, sintaxis JavaScript y Chromium. Su primera ejecución en GitHub queda pendiente.
-- D, CE-004 y CE-005. Los permisos por acción, el perfil multidimensional por objeto y la selección adaptativa siguen pendientes.
+- C/E. El respaldo empírico exige un registro clasificado y conserva la marca de simulación a través de las derivaciones declaradas. La validación se aplica al proponer y al revisar la relación. Las relaciones indeterminadas siguen disponibles. La ejecución registra modo, proveedor, modelo, versión de contrato, contexto autorizado y consumo disponible. Un adaptador de prueba local ejercitó el contrato de reserva y registro con los campos previstos para ejecución real.
+- CI. Se agregó el workflow para Python, sintaxis JavaScript y Chromium. AT-002 verificó el motivo por el que GitHub omitió los pasos de la primera ejecución.
 
 Consulte [la ADR de AT-001](adr/0003-reserva-y-vigencia.md) para la compatibilidad y recuperación.
 
@@ -39,16 +49,16 @@ La interfaz permite capturar perfiles, validez y casos de triangulación, así c
 ## Parcialmente implementado
 
 - Sprint 3. El ejecutor de cola se acciona explícitamente. No hay worker continuo ni API de dependencias entre tareas.
-- Sprint 4. Fuentes, fragmentos manuales, verificación humana declarada, contraste, vínculos y alertas. Quedan pendientes la consulta bibliográfica externa y el procesamiento de archivos originales.
+- Sprint 4. Fuentes, fragmentos manuales, verificación humana declarada, contraste, vínculos, alertas y consulta bibliográfica externa de metadatos. Sigue pendiente el procesamiento de archivos originales.
 - La administración de membresías, las políticas de retención operativa y la eliminación auditada quedan pendientes. El escritorio presenta indicadores descriptivos. La madurez metodológica y los hitos todavía carecen de un modelo propio.
 
 ## Diseñado, pendiente de implementación
 
-PostgreSQL, adaptador real de TheoGen, proyecciones de grafo y búsqueda semántica, otros espacios del producto y operaciones marcadas como futuras. CE-005 quedó fuera de este incremento por indicación del usuario.
+PostgreSQL, proveedor cognitivo real desacoplado, proyecciones de grafo y búsqueda semántica, otros espacios del producto y operaciones marcadas como futuras.
 
 ## Bloqueado
 
-- CE-004. Falta el contrato. No se atribuyen requisitos ni se declara compatibilidad.
+- CE-004 y CE-005. Falta cotejar la implementación con los contratos originales.
 - PostgreSQL local. `psql` no estaba en PATH y el daemon Docker no estaba accesible. Se usó SQLite conforme al ADR.
 
 ## Comandos
@@ -57,8 +67,7 @@ PostgreSQL, adaptador real de TheoGen, proyecciones de grafo y búsqueda semánt
 - Pruebas con `python -B -m unittest discover -s tests -v`.
 - Sintaxis con `node --check web/app.js` y `node --check tests/browser.cjs`.
 - Flujo en navegador con `node tests/browser.cjs`. Use `TRAZACLARA_PLAYWRIGHT` y `TRAZACLARA_CHROMIUM` si Playwright y Chromium están instalados fuera de TrazaClara.
-- Línea base TheoGen desde `Teogen/backend` con `../.venv/Scripts/python.exe -B -m pytest -p no:cacheprovider tests/test_model_router_format.py`.
 
 ## Próximas operaciones
 
-Aplicar CE-004 al recibir el contrato y mantener las prioridades de persistencia, seguridad y orquestación del [backlog](NEXT_STEPS.md).
+Consultar las dependencias y decisiones del investigador en [Próximas operaciones](NEXT_STEPS.md).

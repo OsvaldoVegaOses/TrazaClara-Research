@@ -26,7 +26,9 @@ class HTTPFixture:
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "research.sqlite3"
         self.research = Research(self.path)
-        self.server = create_server(self.research, USERS, 0, adapter=self.adapter)
+        catalog = getattr(self, "catalog_fetch", None)
+        options = {"catalog_fetch": catalog} if catalog else {}
+        self.server = create_server(self.research, USERS, 0, adapter=self.adapter, **options)
         self.thread = threading.Thread(target=self.server.serve_forever)
         self.thread.start()
         self.addCleanup(self.stop)
@@ -71,10 +73,27 @@ class Flow(HTTPFixture, unittest.TestCase):
         self.assertTrue(all(ref["provenance"] == "external_verified" and not ref["simulation"] for ref in refs))
         self.assertEqual(len(project["links"]), 3)
         self.assertFalse(any(row.get("event") == EVENT for row in project["decisions"]))
-        self.assertEqual([ref["kind"] for ref in event["counterevidence"]], ["fragment"])
+        self.assertEqual(event["counterevidence"], [])
+        self.assertEqual(event["operation"]["concept_relation"], "refines")
+        self.assertEqual(event["operation"]["baseline"], {"event": "KE-002", "version": 1})
+        jensen = event["operation"]["readings"][-1]
+        self.assertIn("pp. 539–540", jensen["passage"]["locator"])
+        self.assertEqual(jensen["relationship"]["kind"], "contextualizes")
+        self.assertEqual(len(project["triangulations"]), 1)
+        operations = [row for row in project["operations"] if row.get("prepared_by") == "agent:codex"]
+        self.assertEqual(len(operations), 1)
+        self.assertEqual(operations[0]["id"], event["operation"]["proposed_operation"]["id"])
         with self.assertRaises(HTTPError) as error:
             self.api(f"/api/projects/{PROJECT}", actor="externo")
         self.assertEqual(error.exception.code, 404)
+        base = f"/api/projects/{PROJECT}"
+        baseline = next(row for row in project["events"] if row["id"] == "KE-002")
+        incorporated = self.api(base + "/events/KE-002/review", dict(
+            action="accept", version=baseline["version"], reason="Concepto de prueba."))
+        adapted = load_vee001(self.research, "investigadora")
+        self.assertEqual(adapted["target"]["id"], incorporated["after"]["id"])
+        self.assertEqual(adapted["operation"]["baseline"], event["operation"]["baseline"])
+        self.assertEqual(adapted["state"], "proposed")
 
     def test_concurrent_decisions_have_one_authorized_result(self):
         concept = self.obj("concept", "Estado anterior")

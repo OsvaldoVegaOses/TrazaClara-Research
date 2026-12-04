@@ -58,7 +58,9 @@ async function main() {
     await page.getByRole("combobox",{name:"Operación",exact:true}).selectOption("OP01");
     await fill("Objetivo", "Delimitar el contraste");
     await fill("Técnica", "Ejercicio conceptual");
-    const inputs = page.locator('select[name="inputs"]');
+    const operationForm = page.locator("form").filter({has:page.getByRole("button",{name:"Proponer operación",exact:true})});
+    const inputs = operationForm.locator("select[name=inputs]");
+    await inputs.locator("option").filter({hasText:"comparar funciones"}).waitFor({state:"attached"});
     const values = await inputs.locator("option").evaluateAll(options =>
       options.map(option => ({label:option.textContent,value:option.value})));
     const question = values.find(option => option.label.includes("comparar funciones"));
@@ -76,10 +78,20 @@ async function main() {
     await operation.getByLabel("Preguntas alternativas (uno por línea)",{exact:true}).fill("¿En qué período cambian?");
     await operation.getByRole("button",{name:"Guardar operación"}).click();
     await operation.getByText(/Resultados para revisión · v3/).waitFor();
+    const cognitiveForm = page.locator("form").filter({has:page.getByRole("button",{name:"Preparar operación TCE",exact:true})});
+    await cognitiveForm.locator("select[name=subject]").selectOption(question.value);
+    await fill("Objetivo de TCE", "Examinar una pregunta de manera simulada");
+    await click("Preparar operación TCE");
+    const cognitiveTask = page.getByRole("heading",{name:"OP01 · analyst",exact:true}).locator("..");
+    await cognitiveTask.getByRole("button",{name:"Ejecutar simulación",exact:true}).click();
+    await click("Avances propuestos");
+    const cognitiveProposal = page.getByRole("heading",{name:"Problematización simulada",exact:true}).locator("..");
+    await cognitiveProposal.getByText(/Propuesto · Versión 1/).waitFor();
+    await cognitiveProposal.getByText("Propuesta simulada",{exact:false}).waitFor();
     await click("Triangulación");
     await page.getByRole("heading",{name:"Triangulación",exact:true}).waitFor();
     assert.deepEqual(errors, []);
-    console.log("OK navegador · flujo principal, operación hasta revisión y navegación CE-002");
+    console.log("OK navegador · VEE-001, revisión humana, TCE-001 y navegación CE-002");
   } finally {
     try {
       if (browser) await browser.close();

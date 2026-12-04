@@ -7,3 +7,7 @@ ResearchTask y AgentRun son persistentes. AgentDefinition vive en el catálogo v
 SQLite usa tablas por agregado con claves relacionales y cuerpo JSON. La capa de dominio comprueba las referencias y el servidor aplica membresía. Las categorías de procedencia son interna, externa pendiente y externa marcada como verificada por un humano. La simulación tiene procedencia propia en eventos y ejecuciones.
 
 CE-002 agrega perfiles, evaluaciones de validez y casos de triangulación versionados. El catálogo de naturalezas y funciones se valida en el servicio de evidencia. CE-003 agrega ejecuciones de operaciones con contrato versionado, perfil, estado y antecesores. Las versiones de conceptos reutilizan KnowledgeObject. El linaje conecta objetos, fuentes, operaciones, eventos, controversias y decisiones.
+
+El perfil epistemológico apunta a una versión de KnowledgeObject. Registra incertidumbres diferenciadas, fundamentaciones, observación de segundo orden, interpretaciones alternativas y condiciones de revisión. La vigencia y la controversia se consultan en la proyección existente.
+
+ResearchCharter y su AutonomyPolicy se guardan en `charters`. AdaptiveCycle conserva su ResearchStateSnapshot, entradas de frontera, operaciones candidatas, selección, motivo y estado en `cycles`. El catálogo conserva cada consulta, resultados y registros explícitos de fuentes en `bibliography`. Los niveles de acceso de catálogo describen el contenido recuperado. La incorporación de pasajes y vínculos de evidencia usa las entidades del núcleo.

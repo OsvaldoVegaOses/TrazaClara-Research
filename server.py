@@ -7,10 +7,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from evidence import Evidence
+from bibliography import Bibliography, fetch_catalog
+from epistemic import profile as epistemic_profile
 from operations import CATALOG, Operations
 from orchestrator import ResearchOrchestrator
 from pilot import seed
-from research import Problem, Research
+from research import Problem, Research, required
 from vee001 import load_vee001
 
 ROOT = Path(__file__).resolve().parent
@@ -18,10 +20,12 @@ ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/style.css": ("style.css", "text/css")}
 
 
-def create_server(research, users, port=8765, *, adapter=None):
+def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fetch_catalog):
     orchestrator = ResearchOrchestrator(research, adapter)
     evidence = Evidence(research)
     operations = Operations(research)
+    adaptive = orchestrator.adaptive
+    bibliography = Bibliography(research, catalog_fetch)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -49,18 +53,44 @@ def create_server(research, users, port=8765, *, adapter=None):
                                           (row["id"], actor)).fetchone()]
                 return r.project(db, actor, data.get("title"), data.get("subtitle", ""))
             project = parts[3]
-            r.access(db, project, actor)
+            role = r.access(db, project, actor)
             tail = parts[4:]
             if reading and not tail:
                 data = {
                     table: r.rows(db, table, project)
                     for table in ("objects", "events", "links", "decisions", "activity", "runs", "tasks",
-                                  "profiles", "assessments", "triangulations", "operations")}
+                                  "profiles", "assessments", "triangulations", "operations",
+                                  "epistemic", "charters", "cycles", "bibliography")}
                 return dict(project=r.get(db, "projects", project, project), catalog=list(CATALOG.values()),
-                            object_status=r.object_status(data["objects"], data["events"], data["links"]), **data)
+                            role=role, object_status=r.object_status(data["objects"], data["events"], data["links"]), **data)
             if reading and len(tail) == 3 and tail[0] == "objects" and tail[2] == "lineage":
                 return operations.lineage(db, project, tail[1])
             if not reading:
+                if tail == ["charter"]:
+                    return adaptive.charter(db, project, actor, data)
+                if tail == ["cycles"]:
+                    return adaptive.diagnose(db, project, actor, data)
+                if len(tail) == 3 and tail[0] == "cycles" and tail[2] == "assess":
+                    return adaptive.assess_sources(db, project, actor, tail[1], data)
+                if tail == ["cognitive"]:
+                    return orchestrator.select_cognitive(db, project, actor, data)
+                if tail == ["bibliography", "register"]:
+                    return bibliography.register(db, project, actor, data)
+                if tail == ["members"]:
+                    r.access(db, project, actor, "govern")
+                    member, new_role = required(data.get("actor")), required(data.get("role"))
+                    if member not in users or member == actor or new_role not in {"researcher", "reviewer"}:
+                        raise Problem("Seleccione una identidad configurada y un rol asignable.")
+                    db.execute("INSERT INTO members(project,actor,role) VALUES(?,?,?) "
+                               "ON CONFLICT(project,actor) DO UPDATE SET role=excluded.role", (project, member, new_role))
+                    return r.audit(db, project, actor, "project.member_role", member=member, role=new_role,
+                                   reason=required(data.get("reason")))
+                reviewing = (len(tail) == 3 and (tail[2] == "review" or
+                    (tail[0] in {"operations", "triangulations"} and tail[2] == "transition"
+                     and data.get("action") in {"accept", "reject", "approve", "abstain", "revise"})))
+                r.access(db, project, actor, "review" if reviewing else "contribute")
+                if tail == ["epistemic"]:
+                    return epistemic_profile(r, db, project, actor, data)
                 if tail == ["objects"]:
                     item = r.object(db, project, actor, data)
                     orchestrator.on_object_registered(db, project, actor, item)
@@ -125,6 +155,9 @@ def create_server(research, users, port=8765, *, adapter=None):
             if (self.command == "POST" and len(parts) == 7 and parts[:3] == ["", "api", "projects"]
                     and parts[4] == "tasks" and parts[6] == "run"):
                 result = orchestrator.run(parts[3], actor, parts[5], data.get("propose") is True)
+            elif (self.command == "POST" and len(parts) == 6 and parts[:3] == ["", "api", "projects"]
+                  and parts[4:] == ["bibliography", "search"]):
+                result = bibliography.search(parts[3], actor, data)
             else:
                 with research.transaction(write=self.command == "POST") as db:
                     result = self.route(db, actor, parts, data)
