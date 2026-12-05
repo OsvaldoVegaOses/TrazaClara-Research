@@ -12,6 +12,8 @@ import calibration
 import complexity
 from documents import Documents, fetch_open_work
 from epistemic import observe, profile as epistemic_profile
+from experimental import EXPERIMENT, ExperimentalExecution
+from experimental_review import ExperimentalReview
 from operations import CATALOG, Operations
 from orchestrator import ResearchOrchestrator
 from pilot import seed
@@ -24,7 +26,8 @@ ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/style.css": ("style.css", "text/css")}
 
 
-def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fetch_catalog, document_fetch=fetch_open_work):
+def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fetch_catalog,
+                  document_fetch=fetch_open_work, experiment=None):
     orchestrator = ResearchOrchestrator(research, adapter)
     evidence = Evidence(research)
     operations = Operations(research)
@@ -60,6 +63,8 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
             project = parts[3]
             role = r.access(db, project, actor)
             tail = parts[4:]
+            if tail[:2] == ["experiments", EXPERIMENT]:
+                return self.experimental_route(db, project, actor, tail[2:], data, reading)
             if reading and not tail:
                 data = {
                     table: r.rows(db, table, project)
@@ -184,6 +189,31 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
                     return orchestrator.enqueue(db, project, actor, r.get(db, "objects", project, tail[1]))
             raise Problem("Ruta inexistente.", 404)
 
+        def experimental_route(self, db, project, actor, tail, data, reading):
+            execution = experiment or ExperimentalExecution(research)
+            review = ExperimentalReview(execution)
+            if reading:
+                if not tail:
+                    return execution.status(db, project, actor)
+                if tail == ["packet"]:
+                    return review.packet(db, project, actor)
+                if tail == ["evaluations"]:
+                    return review.evaluations(db, project, actor)
+                if tail == ["conditions"]:
+                    return review.conditions(db, project, actor)
+                if len(tail) == 2 and tail[1] == "result":
+                    return execution.result(db, project, actor, tail[0])
+            else:
+                if tail == ["packet"] and not data:
+                    return review.prepare(db, project, actor)
+                if tail == ["reveal"]:
+                    return review.reveal(db, project, actor, data)
+                if len(tail) == 2 and tail[0] == "evaluations":
+                    return review.submit(db, project, actor, tail[1], data)
+                if len(tail) == 2 and tail[1] == "authorize":
+                    return execution.authorize(db, project, actor, tail[0], data)
+            raise Problem("Ruta experimental inexistente.", 404)
+
         def handle_request(self):
             path = urlsplit(self.path).path
             if self.command == "GET" and path in ASSETS:
@@ -207,6 +237,11 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
             if (self.command == "POST" and len(parts) == 7 and parts[:3] == ["", "api", "projects"]
                     and parts[4] == "tasks" and parts[6] == "run"):
                 result = orchestrator.run(parts[3], actor, parts[5], data.get("propose") is True)
+            elif (self.command == "POST" and len(parts) == 8 and parts[:3] == ["", "api", "projects"]
+                  and parts[4:6] == ["experiments", EXPERIMENT] and parts[7] == "run"):
+                if data:
+                    raise Problem("La ejecución solo acepta la repetición previamente autorizada.")
+                result = (experiment or ExperimentalExecution(research)).run(parts[3], actor, parts[6])
             elif (self.command == "POST" and len(parts) == 6 and parts[:3] == ["", "api", "projects"]
                   and parts[4:] == ["bibliography", "search"]):
                 result = bibliography.search(parts[3], actor, data)
@@ -240,6 +275,8 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--tce002-config", type=Path,
                         help="Archivo local de tarifa y autorizaciones exactas de TCE-002.")
+    parser.add_argument("--lrc001-config", type=Path,
+                        help="Archivo local de aprobaciones independientes para LRC-001-A.")
     args = parser.parse_args()
     users = json.loads(os.getenv("TRAZACLARA_USERS", "{}"))
     if not isinstance(users, dict):
@@ -258,11 +295,20 @@ def main():
         except ValueError as exc:
             parser.error(str(exc))
     research = Research(os.getenv("TRAZACLARA_DB", str(ROOT / "trazaclara.sqlite3")))
+    experiment = None
+    if args.lrc001_config:
+        from experimental import load_execution_config
+
+        try:
+            experimental_adapter, budget = load_execution_config(args.lrc001_config)
+            experiment = ExperimentalExecution(research, experimental_adapter, budget)
+        except ValueError as exc:
+            parser.error(str(exc))
     if args.seed_vee:
         load_vee001(research, next(iter(users)))
     elif args.seed:
         seed(research, next(iter(users)))
-    with create_server(research, users, args.port, adapter=adapter) as server:
+    with create_server(research, users, args.port, adapter=adapter, experiment=experiment) as server:
         print(f"TrazaClara Research · http://127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()
 

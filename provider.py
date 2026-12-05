@@ -1,12 +1,12 @@
 """A provider-neutral transport with a local, one-use authorization boundary."""
 import json
-from dataclasses import dataclass
-from datetime import datetime, timezone
+from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_CEILING
 from hashlib import sha256
 from math import isfinite
 
-from research import Problem
+from research import Problem, new_id
 
 
 def encode(body):
@@ -25,6 +25,16 @@ def digest(body):
 
 
 @dataclass(frozen=True)
+class ExperimentBinding:
+    experiment: str
+    protocol_version: str
+    condition: str
+    repetition: str
+    operation_version: int
+    model_version: str
+
+
+@dataclass(frozen=True)
 class Grant:
     id: str
     project: str
@@ -39,6 +49,7 @@ class Grant:
     max_output_tokens: int
     expires: str
     charter_version: int | None = None
+    experiment: ExperimentBinding | None = None
 
 
 class GuardedProvider:
@@ -85,6 +96,9 @@ class GuardedProvider:
             request.get("charter_version")
         ):
             raise Problem("Se requiere una autorización externa exacta para esta ejecución.", 403)
+        binding = asdict(grant.experiment) if grant.experiment else None
+        if binding != request.get("experiment"):
+            raise Problem("El permiso pertenece a otro ámbito experimental.", 403)
         expires = datetime.fromisoformat(grant.expires)
         limits = (grant.max_cost_micros, grant.max_input_tokens, grant.max_output_tokens)
         if (expires.tzinfo is None or expires <= datetime.now(timezone.utc)
@@ -104,10 +118,13 @@ class GuardedProvider:
         ceiling = self.transport.quote_micros(grant.max_input_tokens, grant.max_output_tokens, grant.currency)
         if type(ceiling) is not int or not 0 <= ceiling <= grant.max_cost_micros:
             raise Problem("El costo máximo del transporte excede la autorización.", 409)
-        return dict(id=grant.id, provider=grant.provider, model=grant.model, owner=grant.owner, expires=grant.expires,
+        authorization = dict(id=grant.id, provider=grant.provider, model=grant.model, owner=grant.owner, expires=grant.expires,
                     digest=grant.context_digest, currency=grant.currency, ceiling_micros=ceiling,
                     input_tokens=tokens, max_input_tokens=grant.max_input_tokens, max_output_tokens=grant.max_output_tokens,
                     tariff=getattr(self.transport, "tariff_record", None))
+        if binding is not None:
+            authorization["experiment"] = binding
+        return authorization
 
     def execute_authorized(self, request, context, authorization, run_id):
         current = self.authorize(request, context, authorization["id"])
@@ -117,6 +134,14 @@ class GuardedProvider:
         if digest(body) != current["digest"]:
             raise Problem("El cuerpo cambió después de validarse la autorización.", 409)
         return self.transport.submit(body, current, idempotency_key=run_id, timeout=self.timeout)
+
+
+def reservation(now, lease, **details):
+    return dict(run_id=new_id(), expires=(now + lease).isoformat(), **details)
+
+
+def external_lease(adapter):
+    return timedelta(seconds=adapter.timeout + 60)
 
 
 def receipt(result, authorization):

@@ -16,6 +16,7 @@ class ProviderResult:
     usage: dict | None = None
     cost: float | None = None
     response: dict | None = None
+    raw_usage: dict | None = None
 
 
 class CognitiveAdapter(Protocol):

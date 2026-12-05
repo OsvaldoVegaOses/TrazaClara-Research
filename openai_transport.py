@@ -101,6 +101,7 @@ class DirectOpenAI(HTTPRedirectHandler):
 class OpenAIResponses:
     timeout = 180
     instruction_version = "TCE-002.1"
+    execution_scope = "calibration_tce002"
     max_response_bytes = 1_000_000
 
     def __init__(self, tariff=None, *, open_request=None):
@@ -267,7 +268,8 @@ class OpenAIResponses:
             metadata["state"] = "incomplete_response"
         elif output is not None:
             metadata["state"] = "structured_output"
-        return ProviderResult(output or {}, usage=counts, cost=cost, response=metadata)
+        return ProviderResult(output or {}, usage=counts, cost=cost, response=metadata,
+                              raw_usage=usage if isinstance(usage, dict) else None)
 
 
 def provider_id(value):
@@ -300,7 +302,7 @@ def load_config(path):
             raise ValueError
         grants = [Grant(**item) for item in config.get("grants", [])]
         for grant in grants:
-            if not re.fullmatch(r"[0-9a-f]{64}", grant.context_digest):
+            if grant.experiment is not None or not re.fullmatch(r"[0-9a-f]{64}", grant.context_digest):
                 raise ValueError
             datetime.fromisoformat(grant.expires)
         return GuardedProvider(PROVIDER, MODEL, OpenAIResponses(config.get("tariff")), grants)

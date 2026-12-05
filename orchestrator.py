@@ -5,7 +5,7 @@ import json
 from adaptive import Adaptive
 from cognitive import CognitiveEngine, ProviderResult
 import planning
-from provider import GuardedProvider, digest, payload, receipt
+from provider import GuardedProvider, digest, external_lease, payload, receipt, reservation
 from research import Problem, new_id, required
 from operations import AGENT_OPERATIONS, Operations
 
@@ -69,7 +69,7 @@ class ResearchOrchestrator:
         self.provider = required(self.adapter.provider)
         self.model = required(self.adapter.model)
         if isinstance(self.adapter, GuardedProvider):
-            self.lease = max(self.lease, timedelta(seconds=self.adapter.timeout + 60))
+            self.lease = max(self.lease, external_lease(self.adapter))
 
     def recommend_operation(self, db, project, actor, data, *, complexity=False):
         if complexity:
@@ -331,9 +331,10 @@ class ResearchOrchestrator:
             self.check_money(db, project, task.get("cycle"), external)
         elif isinstance(self.adapter, GuardedProvider):
             raise Problem("La ejecución real requiere una solicitud TCE autorizada.", 403)
-        task.update(state="running", attempts=task["attempts"] + 1, error=None, reservation=dict(
-            run_id=new_id(), expires=(now + self.lease).isoformat(), create_event=bool(task.get("cycle")) or create_event,
+        task.update(state="running", attempts=task["attempts"] + 1, error=None, reservation=reservation(
+            now, self.lease, create_event=bool(task.get("cycle")) or create_event,
             provider=self.provider, model=self.model, mode=self.mode, execution_origin=self.execution_origin,
+            execution_scope=getattr(getattr(self.adapter, "transport", None), "execution_scope", "scientific"),
             contract_version=2 if task.get("request") else 1,
             external=external, request_provenance=provenance,
             context=task["request"]["context"] if task.get("request") else r.references(db, project, [subject])))
@@ -418,6 +419,7 @@ class ResearchOrchestrator:
                 **output, run_id=run_id, agent_id=agent, task_id=ident, project_id=project,
                 mode=reservation["mode"], provider=reservation["provider"], model=reservation["model"],
                 execution_origin=execution_origin,
+                execution_scope=reservation.get("execution_scope", "scientific"),
                 contract_version=reservation["contract_version"], context=reservation["context"],
                 operation=request["operation"] if request else None,
                 operation_version=request["operation_version"] if request else None,
