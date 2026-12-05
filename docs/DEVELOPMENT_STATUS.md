@@ -1,5 +1,15 @@
 # Estado de desarrollo
 
+## UX-001 · Escritorio integrado de investigación
+
+- `frontend/` conecta React, TypeScript y Vite a la API local y organiza nueve vistas. El escritorio reúne pregunta versionada, frontera, actividad, calibración y consulta de LRC-001-A. La revisión de operaciones y la decisión sobre KnowledgeEvents mantienen sus formularios y permisos propios.
+- La verificación local incluye compilación, cinco pruebas Chromium con una copia de C01, 63 pruebas Python y regresión de la interfaz de `web/`. Los cuerpos A y B, las bases del proyecto y el estado NO-GO se conservaron. [Arranque, API y limitaciones](UX-001_IMPLEMENTATION.md).
+
+## VEE-002-C01 · Contraste y continuidad experimental
+
+- Se consultaron cuatro publicaciones y se preparó la matriz H-M/H-P. La copia `vee002-c01.sqlite3` conserva fuentes, pasajes y el caso CE-002 en `proposed`. La formalización de OP16 y la aceptación de OP01 v9 esperan decisión humana. AV01 sigue pendiente. [Contraste, referencias y ficha de decisión](VEE-002-C01.md).
+- LRC-001-A sigue en NO-GO. La enmienda E01 propone condiciones prospectivas para versión, estabilidad, control de tokens, tarifa, USD 0,10 de reserva nominal por lugar y USD 0,60 agregados. Pasaron las 63 pruebas Python. [Enmienda operativa](experiments/LRC-001-A/LRC-001-GO.md).
+
 ## TCE-CAL-002 · Evaluación de la primera inferencia y preparación experimental
 
 - TCE-CAL-001 registró una inferencia externa de OP01 y el consumo del permiso de un solo uso. VEE-002 v9 permanece en revisión humana y conserva la abstención histórica de v4. La respuesta original se conserva separada de la evaluación comparativa. [Observación original](TCE-CAL-001.md) · [Evaluación y ficha AV01](TCE-CAL-002.md).

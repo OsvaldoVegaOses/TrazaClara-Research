@@ -2,6 +2,14 @@
 
 La revisión inicial se basó en `10131d97` y el incremento AT-002/TCE-001. La auditoría de continuidad del 4 de diciembre de 2026 parte de `732c4c6`. [Registro de contratos](contracts/README.md).
 
+## VEE-002-C01 y LRC-001-GO · Evidencia y decisiones
+
+| Componente | Evidencia | Estado |
+| --- | --- | --- |
+| CE-002/CE-004 · Contraste documental | Cuatro fuentes y localizadores, matriz H-M/H-P y caso TR04 `8cc195075c724bc284aa0a3149c7619a` en la copia local. [C01](VEE-002-C01.md). | Fase documental realizada. Aprobación de triangulación y OP16 formal pendientes. Ambas vías completas quedan indeterminadas. |
+| CE-001/CE-003/CE-005 · Revisión humana | Solicitud preparada para `Adaptive.evaluate` con v9 y alcance limitado al resultado de OP01. [Ficha](VEE-002-C01.md#1-aceptación-de-op01-preparada-para-confirmación-humana). | Pendiente de confirmación. Incorporación de AV01 pendiente. |
+| LRC-001-E01 · Decisión prospectiva | Enmienda con seis decisiones y diseño científico congelado. [LRC-001-GO](experiments/LRC-001-A/LRC-001-GO.md). | NO-GO. Controles operativos y permisos experimentales pendientes. |
+
 ## TCE-CAL-002 · Evaluación y estado de los controles
 
 | Requisito | Evidencia / componente | Estado y brecha |

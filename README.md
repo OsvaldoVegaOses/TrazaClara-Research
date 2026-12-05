@@ -18,6 +18,8 @@ node --check web/app.js
 
 Consulte el [estado del desarrollo](docs/DEVELOPMENT_STATUS.md) y la [arquitectura](docs/ARCHITECTURE.md).
 
+El escritorio integrado UX-001 se ejecuta desde `frontend/` con Node.js y Vite. [Arranque y alcance de UX-001](docs/UX-001_IMPLEMENTATION.md).
+
 En **Fuentes** se pueden consultar Crossref y OpenAlex con una consulta pública confirmada y registrar fichas seleccionadas. En **Orquestador**, una constitución AU1 permite diagnosticar el proyecto y evaluar los pasajes de un ciclo bibliográfico. En **Operaciones**, TCE-001 permite preparar OP01 u OP05 para ejecución simulada y revisión humana. [Estado de aceptación](docs/CONTRACT_STATUS.md).
 
 En **Fuentes**, registre un resumen o texto completo de una fuente existente, o recupere una publicación abierta por PMCID. Abra el contenido y confirme un pasaje con localizador. Vincúlelo a una pregunta para evaluarlo en **Orquestador**. El ciclo conserva la abstención previa y puede preparar una alternativa simulada dentro del presupuesto de la constitución. [Continuidad VEE-002](docs/contracts/VEE-002.md).
