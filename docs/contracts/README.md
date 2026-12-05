@@ -14,5 +14,6 @@ La línea base de referencia es `10131d97602c8c32c6a28f8e7da6242e3560af5f`. Git 
 | AT-003 | [Consolidación cognitiva y adaptativa](../AT-003.md) | Texto de auditoría del 4 de diciembre de 2026. [Implementación y LRC-001](../AT-003_IMPLEMENTATION.md). |
 | VEE-001 | [Protocolo de lectura y contraste](VEE-001.md) | Reconstrucción operativa a partir del piloto local y sus fuentes originales. |
 | VEE-002 | [Protocolo y ejecución parcial](VEE-002.md) | Flujo pedido en AT-002 y alcance observado en aplicación. |
+| LRC-001-A v0.1 | [Protocolo íntegro](LRC-001-A.md) | Diseño experimental de OP18 sobre OP01. [Previsualizaciones, matriz y propuesta](../experiments/LRC-001-A/README.md). |
 
 Para recuperar una versión de línea base, por ejemplo, use `git show 10131d97:docs/EVIDENCE_MODEL.md`.

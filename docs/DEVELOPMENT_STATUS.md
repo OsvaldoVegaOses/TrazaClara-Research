@@ -2,6 +2,10 @@
 
 ## TCE-002 · Transporte Responses y preparación de OP01
 
+- Los localizadores versionados se corrigieron en una copia de revisión de VEE-002. El investigador autorizó la huella del plan v2. La tarifa efectiva sigue pendiente. La revalidación con presupuesto se comprobó en memoria, sin crear una reserva. [Ficha previa a GO](TCE-002_PRE_GO.md).
+
+- Azure confirmó el ajuste a 10.000 tokens por minuto en el mismo despliegue Data Zone Standard. El candidato conserva la huella revisada y sigue pendiente del GO humano y de la verificación de la tarifa efectiva. [Informe de habilitación](TCE-002_HABILITACION.md).
+
 - El deployment Azure `gpt-6.2-sol` v`2026-11-17` está `Succeeded` en `osvaldovegaoses-0940-resource` (East US, `DataZoneStandard`, capacidad 1) y soporta Responses API. Una consulta de metadatos verificó la clave del perfil de Windows. La aplicación admite el alias y la versión exacta en la respuesta.
 - Los dos pasajes consultados y el plan adaptativo quedaron registrados en `vee002-tce002.sqlite3`. Se conserva la abstención de VEE-002 v4 y la preparación ocupa la v5. La solicitud OP01 está autorizada con tope de USD 0,10, condicionada a verificar la tarifa efectiva. La primera inferencia sigue pendiente.
 - Pasaron 46 pruebas Python, la sintaxis JavaScript y Chromium. La procedencia de simulación, prueba de transporte e inferencia externa se registra explícitamente. [Implementación y criterios TCE-002](TCE-002_IMPLEMENTATION.md).

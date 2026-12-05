@@ -1,0 +1,243 @@
+{
+  "type": "CognitiveExperiment",
+  "id": "LRC-001-A",
+  "record_version": 1,
+  "protocol": {
+    "version": "0.1",
+    "path": "../../contracts/LRC-001-A.md"
+  },
+  "state": "design",
+  "research_question": "¿Cómo interviene la enumeración de categorías de la instrucción en las distinciones, la selección de antecedentes y la fundamentación de OP01?",
+  "hypotheses": [
+    {
+      "id": "H1",
+      "observation": "Reproducción de categorías y centralidad argumental."
+    },
+    {
+      "id": "H2",
+      "observation": "Visibilidad y pertinencia de dimensiones alternativas."
+    },
+    {
+      "id": "H3",
+      "observation": "Nuevas articulaciones y transformaciones de distinciones."
+    },
+    {
+      "id": "H4",
+      "observation": "Cambio en la relevancia asignada a los antecedentes."
+    },
+    {
+      "id": "H5",
+      "observation": "Mejora o deterioro de fidelidad, justificación y alcance."
+    },
+    {
+      "id": "H6",
+      "observation": "Omisiones observables y falsas convergencias."
+    }
+  ],
+  "source": {
+    "repository_head": "59ea8e23aad25aa29770dca2d849b0fa4c1326e4",
+    "project": "piloto-futuro-restringido",
+    "cycle": {
+      "id": "f8283e725656483cb3261875ae52ddf6",
+      "version": 6,
+      "plan_version": 2,
+      "charter_version": 1
+    },
+    "instructions_version": "TCE-002.1",
+    "baseline_request_sha256": "ce018c7071c5bff1e06414fc2dc4fcaee2eead98f57f9dca3529fdb0c3b14638",
+    "original_status": "NO-GO",
+    "transfers_authorization": false
+  },
+  "fixed": {
+    "operation": {
+      "code": "OP01",
+      "version": 1
+    },
+    "observed_with": {
+      "code": "OP18",
+      "version": 1
+    },
+    "provider": "azure-openai",
+    "deployment": "gpt-6.2-sol",
+    "model": "gpt-6.2-sol",
+    "model_version": "2026-11-17",
+    "autonomy": "AU1",
+    "question": {
+      "id": "462418dedf1448469ad5ad3f02f0b31b",
+      "version": 1
+    },
+    "objective": "Delimitar la pregunta central y evaluar si los mecanismos sobre transferencias, salud mental y oportunidades exigen distinguir aspiraciones, expectativas y horizonte vital.",
+    "ordered_passages": [
+      {
+        "id": "306219f91339465bb239f74737528af1",
+        "version": 2,
+        "document_id": "3b4b78f14a3245bdb0223ac63c20983a",
+        "document_version": 1,
+        "publication_version": "PMC10579689.1",
+        "doi": "10.1017/gmh.2023.4",
+        "role": "marco conceptual"
+      },
+      {
+        "id": "1b0c2733274b4a2f92d43f78c933fcad",
+        "version": 2,
+        "document_id": "0a1c38b287344a5a9802e959f6e98fe4",
+        "document_version": 1,
+        "publication_version": "PMC9946251.1",
+        "doi": "10.1371/journal.pone.0281283",
+        "role": "resultado empírico"
+      }
+    ],
+    "inner_input_sha256": "9d4828f5850f3a9392b3d10229ea666ab756c18a9880e92ee23b0e75e0522d88",
+    "output_schema": {
+      "name": "tce002_op01",
+      "sha256": "66e32f91a580c5cac8e6e84526e4077db06a13c0579dba60bd0211e4cfbf1ce7"
+    },
+    "limits": {
+      "input_tokens": 6000,
+      "output_tokens": 4000,
+      "timeout_seconds": 180,
+      "calls_per_repetition": 1,
+      "automatic_retries": 0
+    },
+    "inference": {
+      "reasoning_effort": "medium",
+      "service_tier": "default",
+      "tools": [],
+      "store": false,
+      "background": false,
+      "cache_mode": "explicit_without_breakpoints",
+      "truncation": "disabled"
+    },
+    "evaluation": {
+      "version": "0.1",
+      "instrument": "matriz-mediaciones.md"
+    }
+  },
+  "experimental_factor": {
+    "json_pointer": "/instructions",
+    "unit": "one_sentence",
+    "evidence": "diferencia-instruccion.json"
+  },
+  "conditions": [
+    {
+      "id": "A",
+      "label": "Problematización orientada",
+      "request_version": 1,
+      "preview": "condicion-a.json",
+      "sha256": "ce018c7071c5bff1e06414fc2dc4fcaee2eead98f57f9dca3529fdb0c3b14638",
+      "utf8_bytes": 5737,
+      "local_input_bound": 5993
+    },
+    {
+      "id": "B",
+      "label": "Problematización abierta",
+      "request_version": 1,
+      "preview": "condicion-b.json",
+      "sha256": "f16f82c42a98e4686f9fe0bc3507da9dd50e7b3394e9ba0005062c4c8a5edeef",
+      "utf8_bytes": 5711,
+      "local_input_bound": 5967
+    }
+  ],
+  "budget": {
+    "currency": "USD",
+    "public_rate_in_per_million": "2.20",
+    "public_rate_out_per_million": "11.00",
+    "nominal_maximum_per_repetition": "0.0572",
+    "nominal_maximum_per_condition": "0.1716",
+    "nominal_maximum_total": "0.3432",
+    "effective_subscription_tariff": null,
+    "authorized_experiment_budget": null,
+    "observed_cost": null,
+    "observed_usage": null
+  },
+  "planned_repetitions": [
+    {
+      "slot": "R01",
+      "block": 1,
+      "order": 1,
+      "condition": "A",
+      "request_sha256": "ce018c7071c5bff1e06414fc2dc4fcaee2eead98f57f9dca3529fdb0c3b14638",
+      "status": "planned",
+      "authorization_id": null,
+      "execution_id": null,
+      "attempt_id": null,
+      "provider_request_id": null,
+      "receipt": null
+    },
+    {
+      "slot": "R02",
+      "block": 1,
+      "order": 2,
+      "condition": "B",
+      "request_sha256": "f16f82c42a98e4686f9fe0bc3507da9dd50e7b3394e9ba0005062c4c8a5edeef",
+      "status": "planned",
+      "authorization_id": null,
+      "execution_id": null,
+      "attempt_id": null,
+      "provider_request_id": null,
+      "receipt": null
+    },
+    {
+      "slot": "R03",
+      "block": 2,
+      "order": 1,
+      "condition": "B",
+      "request_sha256": "f16f82c42a98e4686f9fe0bc3507da9dd50e7b3394e9ba0005062c4c8a5edeef",
+      "status": "planned",
+      "authorization_id": null,
+      "execution_id": null,
+      "attempt_id": null,
+      "provider_request_id": null,
+      "receipt": null
+    },
+    {
+      "slot": "R04",
+      "block": 2,
+      "order": 2,
+      "condition": "A",
+      "request_sha256": "ce018c7071c5bff1e06414fc2dc4fcaee2eead98f57f9dca3529fdb0c3b14638",
+      "status": "planned",
+      "authorization_id": null,
+      "execution_id": null,
+      "attempt_id": null,
+      "provider_request_id": null,
+      "receipt": null
+    },
+    {
+      "slot": "R05",
+      "block": 3,
+      "order": 1,
+      "condition": "A",
+      "request_sha256": "ce018c7071c5bff1e06414fc2dc4fcaee2eead98f57f9dca3529fdb0c3b14638",
+      "status": "planned",
+      "authorization_id": null,
+      "execution_id": null,
+      "attempt_id": null,
+      "provider_request_id": null,
+      "receipt": null
+    },
+    {
+      "slot": "R06",
+      "block": 3,
+      "order": 2,
+      "condition": "B",
+      "request_sha256": "f16f82c42a98e4686f9fe0bc3507da9dd50e7b3394e9ba0005062c4c8a5edeef",
+      "status": "planned",
+      "authorization_id": null,
+      "execution_id": null,
+      "attempt_id": null,
+      "provider_request_id": null,
+      "receipt": null
+    }
+  ],
+  "executions": [],
+  "observed_results": [],
+  "human_evaluations": [],
+  "limitations": [
+    "Las dos condiciones conservan exposición categorial en la pregunta, el objetivo, los pasajes y restricciones comunes.",
+    "Se estima el efecto de sustituir una frase completa en una tarea y un corpus, con tres repeticiones por condición.",
+    "La cota local de entrada no mide el consumo de Azure. La tarifa efectiva sigue pendiente.",
+    "El ciego puede ser parcial porque una respuesta puede delatar su condición.",
+    "El transporte productivo todavía usa la instrucción fija TCE-002.1 y no habilita la variante B."
+  ]
+}
