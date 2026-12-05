@@ -273,8 +273,11 @@ def main():
     parser.add_argument("--seed-vee", action="store_true",
                         help="Carga la propuesta bibliográfica VEE-001 para revisión humana.")
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--tce002-config", type=Path,
-                        help="Archivo local de tarifa y autorizaciones exactas de TCE-002.")
+    azure_config = parser.add_mutually_exclusive_group()
+    azure_config.add_argument("--tce002-config", type=Path,
+                              help="Archivo local de tarifa y autorizaciones exactas de TCE-002.")
+    azure_config.add_argument("--tce-calibration-config", type=Path,
+                              help="Permiso local de un solo uso para TCE-CAL-001.")
     parser.add_argument("--lrc001-config", type=Path,
                         help="Archivo local de aprobaciones independientes para LRC-001-A.")
     args = parser.parse_args()
@@ -292,6 +295,15 @@ def main():
 
         try:
             adapter = load_config(args.tce002_config)
+        except ValueError as exc:
+            parser.error(str(exc))
+    if args.tce_calibration_config:
+        from tce_calibration import load_calibration
+
+        if args.lrc001_config:
+            parser.error("TCE-CAL-001 se ejecuta en una instancia sin configuración LRC-001-A.")
+        try:
+            adapter = load_calibration(args.tce_calibration_config)
         except ValueError as exc:
             parser.error(str(exc))
     research = Research(os.getenv("TRAZACLARA_DB", str(ROOT / "trazaclara.sqlite3")))

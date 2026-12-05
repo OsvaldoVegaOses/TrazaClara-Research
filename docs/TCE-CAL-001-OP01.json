@@ -1,0 +1,145 @@
+{
+  "alternatives": [
+    "Las transferencias pueden ampliar oportunidades efectivas al aliviar restricciones materiales, aun sin cambios en la salud mental, las aspiraciones o las expectativas.",
+    "La salud mental puede mejorar sin que cambien las expectativas si persisten barreras de acceso a la educación, el empleo u otros recursos necesarios para realizar un proyecto.",
+    "La regularidad de los pagos podría facilitar la planificación sin elevar las aspiraciones; a la inversa, las aspiraciones podrían aumentar sin que las personas juzguen más probable realizarlas."
+  ],
+  "counterevidence": [],
+  "limitations": [
+    "El marco conceptual identifica características de los programas que podrían modificar sus efectos; no establece qué mecanismos operan ni en qué dirección.",
+    "El resultado empírico se refiere a síntomas de depresión y ansiedad tras la intervención; no permite inferir efectos sobre la salud mental en general, las oportunidades efectivas, las aspiraciones, las expectativas ni el horizonte vital.",
+    "Las transferencias son un instrumento de protección social. Sus efectos no representan por sí solos los de la protección social en su conjunto ni los de la reconfiguración de las funciones sociales del Estado."
+  ],
+  "operation": "OP01",
+  "outcome": {
+    "consequences": "Conservar la pregunta general y delimitar dentro de ella una subpregunta sobre transferencias. Analizar por separado qué desean las personas, qué creen alcanzable, qué pueden realizar dadas sus condiciones y con cuánto alcance temporal pueden planificar.",
+    "justification": "La distinción es necesaria para formular y contrastar los mecanismos, no porque los pasajes demuestren cambios en cada dimensión. El marco conceptual identifica el monto, la frecuencia, la duración, las condicionalidades, la focalización, las modalidades de pago y los servicios disponibles como características potencialmente relevantes. Por separado, el metaanálisis informa una reducción pequeña de los síntomas de depresión y ansiedad tras la intervención (d agrupada = −0,102; IC del 95 %: −0,151 a −0,0526; I² = 50,11 %). Ese resultado no identifica mediadores ni demuestra un cambio en el horizonte vital.",
+    "limitations": [
+      "El avance es conceptual: la evidencia recibida no permite establecer una secuencia causal entre transferencias, condiciones materiales, salud mental y proyección de futuro."
+    ],
+    "refs": [
+      {
+        "id": "462418dedf1448469ad5ad3f02f0b31b",
+        "version": 1
+      },
+      {
+        "id": "306219f91339465bb239f74737528af1",
+        "version": 2
+      },
+      {
+        "id": "1b0c2733274b4a2f92d43f78c933fcad",
+        "version": 2
+      }
+    ],
+    "state": "advance"
+  },
+  "proposed_knowledge_events": [
+    {
+      "argument": "Querer continuar los estudios, creer probable poder hacerlo, disponer de medios y acceso para matricularse y poder planificar hasta la graduación son dimensiones distintas. Una transferencia podría modificar alguna sin modificar las demás. Separarlas evita convertir un resultado sobre síntomas en evidencia de una transformación de los proyectos de vida.",
+      "counterevidence": [],
+      "kind": "concept",
+      "limitations": [
+        "El ejemplo es ilustrativo. Los pasajes no documentan esa trayectoria ni validan indicadores para medir sus dimensiones."
+      ],
+      "refs": [
+        {
+          "id": "462418dedf1448469ad5ad3f02f0b31b",
+          "version": 1
+        },
+        {
+          "id": "306219f91339465bb239f74737528af1",
+          "version": 2
+        },
+        {
+          "id": "1b0c2733274b4a2f92d43f78c933fcad",
+          "version": 2
+        }
+      ],
+      "title": "Distinguir lo deseado, lo esperado, lo factible y el alcance temporal de los planes",
+      "transformation": "Delimita la pregunta sobre la reconfiguración estatal mediante una subpregunta sobre el diseño de las transferencias, sin tomar ese instrumento como equivalente a la protección social ni dar por demostradas las vías causales.",
+      "types": [
+        "AV01"
+      ]
+    }
+  ],
+  "proposed_objects": [
+    {
+      "kind": "question",
+      "limitations": [
+        "La subpregunta examina un instrumento y no sustituye la pregunta general."
+      ],
+      "refs": [
+        {
+          "id": "462418dedf1448469ad5ad3f02f0b31b",
+          "version": 1
+        },
+        {
+          "id": "306219f91339465bb239f74737528af1",
+          "version": 2
+        }
+      ],
+      "text": "Entre jóvenes cubiertos por programas de transferencias monetarias, ¿qué cambios en las condiciones materiales, la salud mental y las oportunidades efectivas se observan según el diseño del programa, y en qué medida esos cambios se relacionan con las aspiraciones, las expectativas y el horizonte vital?"
+    },
+    {
+      "kind": "concept",
+      "limitations": [
+        "Son distinciones analíticas propuestas, no medidas validadas por los pasajes."
+      ],
+      "refs": [
+        {
+          "id": "462418dedf1448469ad5ad3f02f0b31b",
+          "version": 1
+        },
+        {
+          "id": "306219f91339465bb239f74737528af1",
+          "version": 2
+        },
+        {
+          "id": "1b0c2733274b4a2f92d43f78c933fcad",
+          "version": 2
+        }
+      ],
+      "text": "Protección social: conjunto de políticas e instituciones que protegen frente a riesgos y privaciones. Transferencias monetarias: instrumento que entrega recursos en dinero según reglas de elegibilidad y pago. Condiciones materiales: recursos disponibles y restricciones para sostener la vida cotidiana. Salud mental: dimensión del bienestar psicológico, representada en el resultado disponible solo por síntomas de depresión y ansiedad. Aspiraciones: futuros deseados. Expectativas: juicios sobre cuán probable es alcanzar determinados futuros. Oportunidades efectivas: opciones realizables dados los recursos y las barreras de acceso. Horizonte vital: alcance temporal dentro del cual una persona puede imaginar, organizar y sostener planes."
+    },
+    {
+      "kind": "hypothesis",
+      "limitations": [
+        "La vía supone que los pagos son accesibles y que su regularidad se traduce en previsibilidad para la persona joven; el acceso a servicios y las barreras institucionales pueden limitar el paso de disponer de dinero a disponer de opciones realizables."
+      ],
+      "refs": [
+        {
+          "id": "306219f91339465bb239f74737528af1",
+          "version": 2
+        }
+      ],
+      "text": "Una transferencia previsible podría reducir la incertidumbre material y facilitar compromisos a más largo plazo. Una posible vía pasa por la reducción del malestar; otra pasa directamente por la mayor capacidad para cubrir gastos futuros. Ninguna exige que aumenten las aspiraciones ni permite dar por demostrado un cambio en el horizonte vital."
+    }
+  ],
+  "proposed_relationships": [],
+  "recommended_next_actions": [
+    "Detallar qué cambio en las funciones estatales se estudia —por ejemplo, en la cobertura, la elegibilidad o la provisión de servicios— y cómo se refleja en el programa de transferencias.",
+    "Medir por separado los futuros deseados, su probabilidad percibida, las opciones accesibles y el plazo durante el cual se pueden sostener compromisos; contrastar esas medidas con las de condiciones materiales y síntomas.",
+    "Buscar evidencia longitudinal que permita establecer el orden temporal y comparar las vías directas con la posible mediación por salud mental antes de atribuir efectos al programa sobre el horizonte vital.",
+    "Someter la delimitación y el AV01 propuesto a revisión humana."
+  ],
+  "requires_human_review": true,
+  "source_refs": [
+    {
+      "id": "462418dedf1448469ad5ad3f02f0b31b",
+      "version": 1
+    },
+    {
+      "id": "306219f91339465bb239f74737528af1",
+      "version": 2
+    },
+    {
+      "id": "1b0c2733274b4a2f92d43f78c933fcad",
+      "version": 2
+    }
+  ],
+  "uncertainties": [
+    "No se sabe qué características de los programas explican la heterogeneidad del resultado sobre síntomas ni si ese resultado se mantiene después de la medición posintervención.",
+    "No está establecido si la salud mental actúa como mediadora, como resultado paralelo o si interviene en una relación recíproca con las expectativas.",
+    "Los pasajes no permiten determinar si los cambios en la planificación serían transitorios o constituirían una ampliación duradera del horizonte vital."
+  ]
+}

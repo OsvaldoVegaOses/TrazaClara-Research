@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_CEILING
 from http.client import HTTPException
 from pathlib import Path
+from time import monotonic_ns
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -103,6 +104,7 @@ class OpenAIResponses:
     instruction_version = "TCE-002.1"
     execution_scope = "calibration_tce002"
     max_response_bytes = 1_000_000
+    capture_http_errors = False
 
     def __init__(self, tariff=None, *, open_request=None):
         self.tariff_record = self.validate_tariff(tariff) if tariff is not None else None
@@ -210,25 +212,54 @@ class OpenAIResponses:
             "api-key": key, "Content-Type": "application/json",
             "X-Client-Request-Id": idempotency_key,
         })
+        started = monotonic_ns()
+        sent_at = datetime.now(timezone.utc).isoformat()
+
+        def observed(result, http_status=None, raw=None, data=None):
+            return self.observe_response(result, http_status=http_status, raw=raw, data=data,
+                                         latency_ms=(monotonic_ns() - started) // 1_000_000, sent_at=sent_at)
+
+        http_status = None
+        request_id = None
         try:
             with self.open_request(request, timeout=timeout) as response:
-                request_id = provider_id(response.headers.get("x-request-id") or response.headers.get("apim-request-id"))
+                http_status = getattr(response, "status", None)
+                request_id = provider_id(response.headers.get("x-request-id") or response.headers.get("apim-request-id")
+                                         or response.headers.get("x-ms-request-id"))
                 raw = response.read(self.max_response_bytes + 1)
                 if len(raw) > self.max_response_bytes:
-                    return ProviderResult({}, response=dict(state="oversized_response", request_id=request_id))
+                    return observed(ProviderResult({}, response=dict(state="oversized_response", request_id=request_id)),
+                                    http_status, raw)
                 try:
                     data = json.loads(raw)
                 except (ValueError, RecursionError):
-                    return ProviderResult({}, response=dict(state="invalid_response", request_id=request_id))
+                    return observed(ProviderResult({}, response=dict(state="invalid_response", request_id=request_id)),
+                                    http_status, raw)
         except HTTPError as exc:
             with exc:
                 headers = exc.headers or {}
-                return ProviderResult({}, response=dict(state="http_error", http_status=exc.code,
-                                                        request_id=provider_id(headers.get("x-request-id") or
-                                                                               headers.get("apim-request-id"))))
+                raw, data = None, None
+                if self.capture_http_errors:
+                    try:
+                        raw = exc.read(self.max_response_bytes + 1)
+                        if len(raw) <= self.max_response_bytes:
+                            data = json.loads(raw)
+                    except (ValueError, OSError, HTTPException, RecursionError):
+                        pass
+                return observed(ProviderResult({}, response=dict(
+                    state="http_error", http_status=exc.code,
+                    request_id=provider_id(headers.get("x-request-id") or headers.get("apim-request-id")
+                                           or headers.get("x-ms-request-id")))),
+                    exc.code, raw, data)
         except (OSError, HTTPException):
-            return ProviderResult({}, response=dict(state="uncertain_delivery"))
-        return self.parse(data, request_id)
+            response = dict(state="uncertain_delivery")
+            if request_id is not None:
+                response["request_id"] = request_id
+            return observed(ProviderResult({}, response=response), http_status)
+        return observed(self.parse(data, request_id), http_status, raw, data)
+
+    def observe_response(self, result, **exchange):
+        return result
 
     def parse(self, data, request_id):
         if not isinstance(data, dict):
@@ -260,7 +291,9 @@ class OpenAIResponses:
                     and type(cached) is int and cached == 0 and type(cache_writes) is int and cache_writes == 0
                     and type(reasoning) is int and 0 <= reasoning <= counts["output_tokens"]
                     and expected_model and metadata["service_tier"] == "default"):
-                cost = self.cost_micros(counts["input_tokens"], counts["output_tokens"]) / 1_000_000
+                amount = self.cost_micros(counts["input_tokens"], counts["output_tokens"])
+                cost = amount / 1_000_000 if amount is not None else None
+                metadata["usage_verified"] = True
         output = model_output(data.get("output")) if status == "completed" else None
         if not expected_model:
             metadata["state"] = "model_mismatch"

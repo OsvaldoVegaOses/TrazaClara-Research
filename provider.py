@@ -8,6 +8,8 @@ from math import isfinite
 
 from research import Problem, new_id
 
+CALIBRATION_SCOPE = "TCE-CAL-001"
+
 
 def encode(body):
     return json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
@@ -112,10 +114,16 @@ class GuardedProvider:
         body = self.body(request, context)
         if grant.context_digest != digest(body):
             raise Problem("El contexto efectivo difiere del autorizado.", 403)
-        tokens = self.transport.count_input(body)
-        if type(tokens) is not int or not 0 < tokens <= grant.max_input_tokens:
-            raise Problem("El contexto excede el límite de entrada autorizado.", 409)
-        ceiling = self.transport.quote_micros(grant.max_input_tokens, grant.max_output_tokens, grant.currency)
+        calibration = None
+        if getattr(self.transport, "execution_scope", None) == CALIBRATION_SCOPE:
+            calibration = self.transport.authorize_calibration(grant, request, body)
+            tokens = None
+            ceiling = grant.max_cost_micros
+        else:
+            tokens = self.transport.count_input(body)
+            if type(tokens) is not int or not 0 < tokens <= grant.max_input_tokens:
+                raise Problem("El contexto excede el límite de entrada autorizado.", 409)
+            ceiling = self.transport.quote_micros(grant.max_input_tokens, grant.max_output_tokens, grant.currency)
         if type(ceiling) is not int or not 0 <= ceiling <= grant.max_cost_micros:
             raise Problem("El costo máximo del transporte excede la autorización.", 409)
         authorization = dict(id=grant.id, provider=grant.provider, model=grant.model, owner=grant.owner, expires=grant.expires,
@@ -124,6 +132,8 @@ class GuardedProvider:
                     tariff=getattr(self.transport, "tariff_record", None))
         if binding is not None:
             authorization["experiment"] = binding
+        if calibration is not None:
+            authorization["calibration"] = calibration
         return authorization
 
     def execute_authorized(self, request, context, authorization, run_id):
@@ -141,7 +151,7 @@ def reservation(now, lease, **details):
 
 
 def external_lease(adapter):
-    return timedelta(seconds=adapter.timeout + 60)
+    return timedelta(seconds=adapter.timeout + getattr(adapter.transport, "reservation_margin", 60))
 
 
 def receipt(result, authorization):
@@ -154,8 +164,19 @@ def receipt(result, authorization):
                         and usage["total_tokens"] == sum(usage[key] for key in counts))))
     valid_cost = type(cost) in {int, float} and (type(cost) is int or isfinite(cost)) and cost >= 0
     charged = int((Decimal(str(cost)) * 1_000_000).to_integral_value(rounding=ROUND_CEILING)) if valid_cost else None
+    response = getattr(result, "response", None)
+    calibration = authorization.get("calibration")
+    if calibration:
+        reference = (response or {}).get("reference_cost_micros")
+        within_limits = (valid_usage and 0 < usage["input_tokens"] <= authorization["max_input_tokens"]
+                         and usage["output_tokens"] <= authorization["max_output_tokens"])
+        nominal_check = type(reference) is int and 0 <= reference <= authorization["ceiling_micros"]
+        return dict(accepted=bool(within_limits and nominal_check), usage=usage if valid_usage else None,
+                    cost_micros=None, currency=authorization["currency"], response=response,
+                    reference_cost_micros=reference, observed_charge_micros=None, reconciled_cost_micros=None,
+                    input_output_limits_met=bool(within_limits), nominal_reference_limit_met=nominal_check)
     accepted = bool(valid_usage and valid_cost and charged <= authorization["ceiling_micros"]
                     and usage["input_tokens"] <= authorization["max_input_tokens"]
                     and usage["output_tokens"] <= authorization["max_output_tokens"])
     return dict(accepted=accepted, usage=usage if valid_usage else None, cost_micros=charged,
-                currency=authorization["currency"], response=getattr(result, "response", None))
+                currency=authorization["currency"], response=response)

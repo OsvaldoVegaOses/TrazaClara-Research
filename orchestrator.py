@@ -5,7 +5,7 @@ import json
 from adaptive import Adaptive
 from cognitive import CognitiveEngine, ProviderResult
 import planning
-from provider import GuardedProvider, digest, external_lease, payload, receipt, reservation
+from provider import CALIBRATION_SCOPE, GuardedProvider, digest, external_lease, payload, receipt, reservation
 from research import Problem, new_id, required
 from operations import AGENT_OPERATIONS, Operations
 
@@ -92,6 +92,8 @@ class ResearchOrchestrator:
         if request is None:
             r.audit(db, project, actor, "cognitive.abstained", subject=subject["id"])
             return dict(state="abstained", reason="El objeto carece de una operación TCE habilitada.")
+        if getattr(getattr(self.adapter, "transport", None), "execution_scope", None) == CALIBRATION_SCOPE:
+            request["calibration"] = dict(cycle=cycle, plan_version=data.get("plan_version"))
         signature = dict(request, cycle=cycle, plan=data.get("plan_version")) if cycle else request
         grant = None
         if self.mode == "real":
@@ -139,6 +141,8 @@ class ResearchOrchestrator:
                 continue
             if used["id"] == authorization["id"]:
                 raise Problem("La autorización de un solo uso ya está reservada.", 409)
+            if used.get("calibration") and authorization.get("calibration"):
+                raise Problem("TCE-CAL-001 ya tiene una reserva de calibración.", 409)
             if used["currency"] == budget["currency"]:
                 actual = (task.get("metering") or {}).get("cost_micros")
                 debit = used["ceiling_micros"] if actual is None else actual
@@ -273,6 +277,13 @@ class ResearchOrchestrator:
         try:
             raw = (self.cognitive.execute(request, context, reservation) if request else
                    self.adapter.propose(task["agent"], subject, reservation["context"]))
+        except Problem:
+            if (reservation.get("external") or {}).get("calibration"):
+                raw = ProviderResult({}, response=dict(state="local_rejected", reason="guard_rejected_before_submit"),
+                                     observation=dict(sent_at=None))
+                error = None
+            else:
+                raw, error = None, "provider_error"
         except Exception:
             raw, error = None, "provider_error"
         else:
@@ -332,7 +343,8 @@ class ResearchOrchestrator:
         elif isinstance(self.adapter, GuardedProvider):
             raise Problem("La ejecución real requiere una solicitud TCE autorizada.", 403)
         task.update(state="running", attempts=task["attempts"] + 1, error=None, reservation=reservation(
-            now, self.lease, create_event=bool(task.get("cycle")) or create_event,
+            now, self.lease, create_event=(bool(task.get("cycle")) or create_event)
+            and not (external or {}).get("calibration"),
             provider=self.provider, model=self.model, mode=self.mode, execution_origin=self.execution_origin,
             execution_scope=getattr(getattr(self.adapter, "transport", None), "execution_scope", "scientific"),
             contract_version=2 if task.get("request") else 1,
@@ -373,9 +385,19 @@ class ResearchOrchestrator:
         if task["state"] == "completed":
             return r.get(db, "runs", project, ident)
         reservation = task.get("reservation", {})
-        if task["state"] != "running" or reservation.get("run_id") != run_id:
+        if reservation.get("run_id") != run_id:
             return task
         external = reservation.get("external")
+        calibration = (external or {}).get("calibration")
+        if task["state"] != "running":
+            if (calibration and task.get("error") == "lease_expired" and raw is not None
+                    and "calibration_evidence" not in task):
+                from tce_calibration import observation_record
+
+                task["metering"] = receipt(raw, external)
+                task["calibration_evidence"] = observation_record(task, raw, "lease_expired", False)
+                return r.put(db, "tasks", project, actor, task, ident, task["version"] + 1)
+            return task
         if external:
             metering = receipt(raw, external)
             task["metering"] = metering
@@ -386,6 +408,10 @@ class ResearchOrchestrator:
                 error = error or "unverified_or_over_budget"
         if not self.current_authorization(db, project, task):
             task.update(state="review_required", error="authorization_changed")
+            if calibration:
+                from tce_calibration import observation_record
+
+                task["calibration_evidence"] = observation_record(task, raw, task["error"], False)
             r.audit(db, project, actor, "agent.authorization_changed", task=ident)
             updated = r.put(db, "tasks", project, actor, task, ident, task["version"] + 1)
             self.adaptive.record_task(db, project, actor, updated, None)
@@ -440,6 +466,10 @@ class ResearchOrchestrator:
             task["state"] = "completed"
             r.audit(db, project, actor, "agent.completed", task=ident, run=run_id)
         db.execute("RELEASE agent_result")
+        if calibration:
+            from tce_calibration import observation_record
+
+            task["calibration_evidence"] = observation_record(task, raw, task.get("error"), True)
         updated = r.put(db, "tasks", project, actor, task, ident, task["version"] + 1)
         self.adaptive.record_task(db, project, actor, updated, run)
         return run if run else updated
