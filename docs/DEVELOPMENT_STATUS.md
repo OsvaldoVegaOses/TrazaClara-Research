@@ -1,6 +1,13 @@
 # Estado de desarrollo
 
-## TCE-002 · Transporte Responses y preparación de OP01
+## TCE-CAL-002 · Evaluación de la primera inferencia y preparación experimental
+
+- TCE-CAL-001 registró una inferencia externa de OP01 y el consumo del permiso de un solo uso. VEE-002 v9 permanece en revisión humana y conserva la abstención histórica de v4. La respuesta original se conserva separada de la evaluación comparativa. [Observación original](TCE-CAL-001.md) · [Evaluación y ficha AV01](TCE-CAL-002.md).
+- El aporte a examinar es la articulación entre previsibilidad material y plazo de los compromisos. Se preparó el contraste OP16 sobre vías materiales y psicosociales, con preselección documental y condiciones para registrar evidencias. La incorporación de AV01 queda pendiente de decisión humana. [Continuidad de VEE-002](TCE-CAL-002.md#4-continuidad-propuesta-de-vee-002--contraste-op16).
+- El recibo informa 3.039 tokens totales y 22,5 s. El costo calculado a tarifa pública fue USD 0,023019. La consulta de Cost Management del 5 de diciembre de 2026 no devolvió cargos para el recurso y día consultados. Continúan pendientes el precio contractual y la conciliación atribuible. [Conciliación](TCE-CAL-002.md#5-incertidumbres-observadas-y-conciliación).
+- LRC-001-A sigue en NO-GO. Quedaron documentadas las decisiones sobre versión del modelo, estabilidad, entrada prospectiva, tarifa, presupuesto, seis permisos y custodia. Se verificaron localmente las 63 pruebas Python. [Ficha LRC-001-GO](experiments/LRC-001-A/LRC-001-GO.md).
+
+## Antecedente · TCE-002 y preparación de OP01
 
 - Los localizadores versionados se corrigieron en una copia de revisión de VEE-002. El investigador autorizó la huella del plan v2. La tarifa efectiva sigue pendiente. La revalidación con presupuesto se comprobó en memoria, sin crear una reserva. [Ficha previa a GO](TCE-002_PRE_GO.md).
 
@@ -10,7 +17,7 @@
 - Los dos pasajes consultados y el plan adaptativo quedaron registrados en `vee002-tce002.sqlite3`. Se conserva la abstención de VEE-002 v4 y la preparación ocupa la v5. La solicitud OP01 está autorizada con tope de USD 0,10, condicionada a verificar la tarifa efectiva. La primera inferencia sigue pendiente.
 - Pasaron 46 pruebas Python, la sintaxis JavaScript y Chromium. La procedencia de simulación, prueba de transporte e inferencia externa se registra explícitamente. [Implementación y criterios TCE-002](TCE-002_IMPLEMENTATION.md).
 
-## AT-003 · Consolidación cognitiva y adaptativa
+## Antecedente · AT-003 y consolidación cognitiva y adaptativa
 
 - Se conservaron las 32 pruebas de línea base y se añadieron cinco casos AT-003. La suite de 37 pruebas, la sintaxis JavaScript y Chromium se verificaron localmente y en una copia aislada. La migración vigente sigue en SQLite 6. También se verificó en una copia histórica que el ciclo VEE-002 conserva su abstención original.
 - El TCE admite cinco resultados, incluida la insuficiencia de evidencia sin propuesta. CE-005 incorpora revisión consolidada, planes versionados, dependencias, vigencia y presupuestos en el flujo supervisado. El transporte externo está preparado y cuenta con pruebas locales de autorización, consumo, límites e interrupción. [Implementación AT-003](AT-003_IMPLEMENTATION.md).

@@ -2,7 +2,18 @@
 
 La revisión inicial se basó en `10131d97` y el incremento AT-002/TCE-001. La auditoría de continuidad del 4 de diciembre de 2026 parte de `732c4c6`. [Registro de contratos](contracts/README.md).
 
-## AT-003 · Estado del incremento
+## TCE-CAL-002 · Evaluación y estado de los controles
+
+| Requisito | Evidencia / componente | Estado y brecha |
+| --- | --- | --- |
+| Preservar observación y separar procedencia | [TCE-CAL-001](TCE-CAL-001.md) y [salida íntegra](TCE-CAL-001-OP01.json). Suite local de 63 pruebas, incluidas las de calibración y separación entre prueba de transporte e inferencia. | Verificado localmente. Una inferencia externa y un permiso consumido en el ámbito de calibración. |
+| CE-001/CE-003 · Revisión del resultado y propuesta AV01 | `Adaptive.evaluate`, referencias de OP01 y linaje de `KE-002` y `KE-VEE-001`. [Cotejo y ficha](TCE-CAL-002.md). | Cotejo documental completado. Pendientes la evaluación humana del ciclo y cualquier decisión sobre incorporación. |
+| CE-002/CE-004 · Contraste e incertidumbre | [Plan OP16](TCE-CAL-002.md#4-continuidad-propuesta-de-vee-002--contraste-op16). `evidence.py` y `operations.py` vinculan triangulación y operación versionadas. | Contraste diseñado. Pendientes validación de pasajes, registro de triangulación y contraste de las hipótesis. |
+| CE-005 · Continuidad supervisada de VEE-002 | [Ciclo y recibo](TCE-CAL-001.md). Se conserva v9 en `awaiting_human_review` junto con el historial, incluida la abstención v4. | Verificada la preservación local. Pendientes la decisión de revisión y los pasos del plan siguiente. |
+| Conciliación y procedencia del modelo | [Incertidumbres y conciliación](TCE-CAL-002.md#5-incertidumbres-observadas-y-conciliación). Uso observado, costo a tarifa pública y ARM antes y después. | Acreditación indirecta de versión para la calibración. Tarifa contractual y cargo atribuible pendientes. |
+| LRC-001-A/E01 · Habilitación | [Ficha LRC-001-GO](experiments/LRC-001-A/LRC-001-GO.md). Cuerpos originales, matriz v0.2 y orden B–A, A–B, B–A conservados. | NO-GO. Pendientes versión acreditable por ensayo, estabilidad, control previo de entrada, tarifa, presupuesto, seis permisos y designación de custodia y revisión. |
+
+## Antecedente · AT-003 y estado del incremento
 
 | Requisito | Estado |
 | --- | --- |
