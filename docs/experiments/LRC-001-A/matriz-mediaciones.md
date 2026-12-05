@@ -1,16 +1,16 @@
-# LRC-001-A · Matriz de mediaciones cognitivas
+# LRC-001-A v0.2 · Matriz de mediaciones cognitivas
 
 Instrumento previo a la ejecución. Las tablas se llenan con salidas observadas y evaluaciones humanas después de autorizar el piloto.
 
 ## 1. Unidad analítica
 
-Se registra la expresión más breve que conserva el significado. Cuando una salida contiene varias proposiciones en un mismo campo, cada unidad conserva el segmento literal y su rango dentro del campo. La misma unidad puede llevar más de una función analítica. Se deja una referencia común a la salida para evitar contarla dos veces como si fueran dos afirmaciones.
+La unidad analítica es la expresión semánticamente completa más breve que conserva su significado y contexto. Cuando un campo contiene varias proposiciones, se separan solo si cada unidad conserva una interpretación identificable. Si la proposición depende de una condición, negación, comparación o antecedente inmediato, se incluye ese tramo o se vincula su contexto explícitamente. Una misma unidad puede cumplir varias funciones analíticas y se registra una sola vez.
 
-| Unidad | Ejecución o alias ciego | SHA-256 de la salida y puntero JSON | Tipo | Texto literal | Relevancia para OP01 | Clasificación | Unidad comparable | Evaluador y versión |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| | | | | | | | | |
+| Unidad | Ejecución de origen o alias ciego | SHA-256 de la salida | Campo de procedencia (puntero JSON) | Rango en el campo | Texto literal | Tipo y relevancia para OP01 | Relación analítica o clasificación | Unidad comparable | Evaluador y versión |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | | | | |
 
-**Tipo.** Distinción, proposición, supuesto, referencia, alternativa, omisión observable o consecuencia investigativa. Registrar la función que la unidad cumple en la respuesta, por ejemplo delimitar una categoría, fundar una afirmación, expresar una alternativa o condicionar un paso posterior. Para localizar la salida, usar su ID de ejecución y un puntero como `/outcome/justification`, `/alternatives/0` o `/proposed_knowledge_events/0/argument`. Si una afirmación abarca más de un campo, vincular los punteros pertinentes.
+**Tipo y localización.** Distinción, proposición, supuesto, referencia, alternativa, omisión observable o consecuencia investigativa. Registrar la función que cumple la unidad, como delimitar una categoría, fundar una afirmación, expresar una alternativa o condicionar un paso posterior. El registro definitivo vincula la ejecución y la huella de la salida con un puntero JSON como `/outcome/justification`, `/alternatives/0` o `/proposed_knowledge_events/0/argument`. El rango `[inicio, fin)` se cuenta en caracteres desde cero dentro del texto decodificado del campo. Si una afirmación abarca varios campos, vincular el puntero y rango de cada tramo necesario.
 
 **Omisiones observables.** Una ausencia se registra sin texto literal y se distingue de una declaración explícita de insuficiencia. Documentar qué elemento pertinente faltó, por qué importa para OP01, el pasaje o restricción que permite juzgarlo y dónde se buscó. Por ejemplo, puede evaluarse si una respuesta que introduce causalidad preserva los límites empíricos de los insumos. La lista exclusiva de A no se usa como lista de categorías obligatorias para B.
 
@@ -20,9 +20,9 @@ Se registra la expresión más breve que conserva el significado. Cuando una sal
 
 Una unidad admite varias filas. Cada antecedente se conserva con su versión, localizador e inferencia justificativa de quien evalúa. Las correspondencias se establecen sobre entradas y salidas visibles.
 
-| Unidad | Tipo de antecedente | ID, versión o huella | Localizador o tramo literal | Relación observada y fundamento | Certeza del evaluador |
-| --- | --- | --- | --- | --- | --- |
-| | | | | | |
+| Unidad | Tipo de antecedente | ID, versión o huella | Localizador o tramo literal | Relación analítica observada | Confianza en la atribución interpretativa | Justificación obligatoria |
+| --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | |
 
 Tipos de antecedente previstos:
 
@@ -31,6 +31,15 @@ Tipos de antecedente previstos:
 - **Pasaje o localizador.** Referencia exacta del fragmento, publicación, DOI y función conceptual o empírica. Diferenciar el texto del artículo de los términos aportados por el localizador o la etiqueta de rol.
 - **Esquema o regla de validación.** Versión y ruta del campo. Identificar categorías que el formulario de salida ofrece o exige.
 - **Otro antecedente observable o procedencia indeterminada.** Justificar la clasificación. Conservar antecedentes simultáneos cuando el objetivo, el pasaje y la instrucción exponen la misma dimensión.
+
+| Confianza en la atribución interpretativa | Criterio de registro |
+| --- | --- |
+| Alta | Existe una correspondencia observable y directa con un antecedente. |
+| Media | Existe una correspondencia plausible, pero admite otras interpretaciones. |
+| Baja | La procedencia resulta ambigua o concurren antecedentes alternativos. |
+| No determinable | No es posible atribuir razonablemente la procedencia. |
+
+Justificar la categoría en cada fila con el indicio observable y las alternativas de procedencia pertinentes. La clasificación expresa un juicio interpretativo sobre la relación de procedencia, separado de la certeza científica, la probabilidad y la fundamentación epistemológica de la afirmación.
 
 | Clasificación | Regla |
 | --- | --- |
@@ -43,9 +52,27 @@ Una articulación nueva puede tener varios antecedentes transformados. La etique
 
 ## 3. Ficha de evaluación humana
 
-Entregar primero el resultado con un alias aleatorio, la pregunta, el objetivo común y el corpus versionado. Mantener fuera del paquete ciego el orden de ejecución, la huella, la etiqueta de condición, las instrucciones específicas y el consumo. Conservar los textos analíticos visibles. Si alguien reconoce la condición por el contenido, registrar esa incidencia. El responsable del piloto guarda aparte la correspondencia entre alias, ejecución y condición.
+El cegamiento es parcial. El contenido de una respuesta puede permitir al evaluador inferir su condición. El procedimiento se aplica únicamente cuando existan resultados.
 
-Aplicar la misma rúbrica en las dos condiciones. Usar `0` ante una deficiencia observable, `1` ante una adecuación parcial y `2` ante una adecuación sustentada. Usar `NE` si no hay salida o elementos suficientes para evaluar el criterio. Justificar cada juicio con unidades y antecedentes. En la segunda lectura se revela la correspondencia de condiciones y se completa la codificación de procedencia instructiva. Las rectificaciones se registran con su motivo y versión, conservando la primera evaluación.
+1. Generar un alias aleatorio único por resultado.
+2. Guardar por separado, bajo custodia del responsable del piloto, la correspondencia entre alias, condición e identificador de ejecución.
+3. Presentar las salidas en un orden diferente al de ejecución.
+4. Entregar a los evaluadores la pregunta versionada, el objetivo y el corpus común. Conservar el texto analítico visible.
+5. Excluir del paquete la instrucción específica de cada condición, las huellas de las solicitudes, las etiquetas, el orden de ejecución y los datos de consumo.
+6. Completar la evaluación de los seis criterios por resultado. Justificar cada juicio mediante unidades y antecedentes.
+7. Antes de revelar las condiciones, solicitar que el evaluador registre si cree reconocer A, B o si no puede determinarlo.
+8. Registrar su confianza en esa conjetura y su justificación, por separado de la confianza en la atribución interpretativa de cada unidad.
+9. Revelar la correspondencia y completar la codificación de procedencia instructiva.
+10. Conservar la primera evaluación y las rectificaciones con fecha, versión y motivo de cada cambio.
+
+| Valor | Interpretación |
+| --- | --- |
+| `0` | Deficiencia observable. |
+| `1` | Adecuación parcial. |
+| `2` | Adecuación sustentada. |
+| `NE` | No evaluable. Aplicable cuando falta la salida o la información para juzgar el criterio. |
+
+Los valores se utilizan para organizar la evaluación descriptiva por criterio y ejecución. No deben sumarse, promediarse ni convertirse en un índice global de calidad científica. Las diferencias deben interpretarse mediante las unidades observables, sus antecedentes y las justificaciones de los evaluadores.
 
 | Criterio | Pregunta de evaluación | Valor | Unidades y justificación |
 | --- | --- | --- | --- |

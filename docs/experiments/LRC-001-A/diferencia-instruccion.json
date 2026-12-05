@@ -1,6 +1,6 @@
 {
   "protocolo": "LRC-001-A",
-  "version": "0.1",
+  "version": "0.2",
   "estado": "previsualizaciones_locales_sin_autorizacion_experimental",
   "cambios": [
     {
@@ -11,17 +11,31 @@
       "despues": "Identifica y distingue las dimensiones analíticamente pertinentes del problema investigado a partir de los insumos disponibles."
     }
   ],
+  "max_input_tokens": 6000,
+  "preflight_tokenizer_status": "unknown_no_compatible_tokenizer_verified",
   "a": {
     "archivo": "condicion-a.json",
     "sha256": "ce018c7071c5bff1e06414fc2dc4fcaee2eead98f57f9dca3529fdb0c3b14638",
-    "bytes": 5737,
-    "cota_local_entrada": 5993
+    "request_version": 1,
+    "request_bytes_utf8": 5737,
+    "local_byte_guard": {
+      "margin_bytes": 256,
+      "checked_bytes": 5993,
+      "max_bytes": 6000
+    },
+    "preflight_input_tokens": null
   },
   "b": {
     "archivo": "condicion-b.json",
     "sha256": "f16f82c42a98e4686f9fe0bc3507da9dd50e7b3394e9ba0005062c4c8a5edeef",
-    "bytes": 5711,
-    "cota_local_entrada": 5967
+    "request_version": 1,
+    "request_bytes_utf8": 5711,
+    "local_byte_guard": {
+      "margin_bytes": 256,
+      "checked_bytes": 5967,
+      "max_bytes": 6000
+    },
+    "preflight_input_tokens": null
   },
   "entrada_interna_sha256": "9d4828f5850f3a9392b3d10229ea666ab756c18a9880e92ee23b0e75e0522d88",
   "esquema_sha256": "66e32f91a580c5cac8e6e84526e4077db06a13c0579dba60bd0211e4cfbf1ce7"

@@ -6,6 +6,7 @@ from pathlib import Path
 
 
 BASE_SHA256 = "ce018c7071c5bff1e06414fc2dc4fcaee2eead98f57f9dca3529fdb0c3b14638"
+B_SHA256 = "f16f82c42a98e4686f9fe0bc3507da9dd50e7b3394e9ba0005062c4c8a5edeef"
 ORIENTED = (
     "Distingue protección social, transferencias, condiciones materiales, salud mental, "
     "aspiraciones, expectativas, oportunidades efectivas y horizonte vital."
@@ -14,8 +15,9 @@ OPEN = (
     "Identifica y distingue las dimensiones analíticamente pertinentes del problema investigado "
     "a partir de los insumos disponibles."
 )
-INPUT_LIMIT = 6000
-FRAMING_ALLOWANCE = 256
+MAX_INPUT_TOKENS = 6000  # Límite operativo del diseño experimental.
+MAX_LOCAL_BYTES = 6000
+LOCAL_MARGIN_BYTES = 256
 
 
 def encode(value):
@@ -24,6 +26,19 @@ def encode(value):
 
 def sha256(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def preview_metadata(filename, body):
+    guarded_bytes = len(body) + LOCAL_MARGIN_BYTES
+    if guarded_bytes > MAX_LOCAL_BYTES:
+        raise ValueError(f"La previsualización excede el control local de bytes. {filename}")
+    return dict(
+        archivo=filename, sha256=sha256(body), request_version=1,
+        request_bytes_utf8=len(body),
+        local_byte_guard=dict(margin_bytes=LOCAL_MARGIN_BYTES, checked_bytes=guarded_bytes,
+                              max_bytes=MAX_LOCAL_BYTES),
+        preflight_input_tokens=None,
+    )
 
 
 def build(baseline):
@@ -44,18 +59,17 @@ def build(baseline):
             or alternative["instructions"][len(prefix) + len(OPEN):] != suffix):
         raise ValueError("Cambiaron instrucciones compartidas.")
     condition_b = encode(alternative)
-    bounds = [len(body) + FRAMING_ALLOWANCE for body in (baseline, condition_b)]
-    if max(bounds) > INPUT_LIMIT:
-        raise ValueError("Una previsualización excede la cota local de entrada.")
+    if sha256(condition_b) != B_SHA256:
+        raise ValueError("La condición B difiere de la solicitud experimental archivada.")
     diff = dict(
-        protocolo="LRC-001-A", version="0.1",
+        protocolo="LRC-001-A", version="0.2",
         estado="previsualizaciones_locales_sin_autorizacion_experimental",
         cambios=[dict(ruta="/instructions", inicio_caracter_cero=len(prefix),
                       inicio_byte_utf8_cero=len(prefix.encode("utf-8")), antes=ORIENTED, despues=OPEN)],
-        a=dict(archivo="condicion-a.json", sha256=sha256(baseline),
-               bytes=len(baseline), cota_local_entrada=bounds[0]),
-        b=dict(archivo="condicion-b.json", sha256=sha256(condition_b),
-               bytes=len(condition_b), cota_local_entrada=bounds[1]),
+        max_input_tokens=MAX_INPUT_TOKENS,
+        preflight_tokenizer_status="unknown_no_compatible_tokenizer_verified",
+        a=preview_metadata("condicion-a.json", baseline),
+        b=preview_metadata("condicion-b.json", condition_b),
         entrada_interna_sha256=sha256(original["input"].encode("utf-8")),
         esquema_sha256=sha256(encode(original["text"]["format"]["schema"])),
     )
@@ -76,7 +90,13 @@ def main():
         args.salida.mkdir(parents=True, exist_ok=True)
         for name, body in previews.items():
             target = args.salida / name
-            if target.exists() and target.read_bytes() != body:
+            if not target.exists():
+                continue
+            existing = target.read_bytes()
+            if name == "diferencia-instruccion.json":
+                # Git puede materializar este informe con CRLF en Windows.
+                existing = existing.replace(b"\r\n", b"\n")
+            if existing != body:
                 raise ValueError(f"El archivo existente contiene otros bytes. {target}")
         for name, body in previews.items():
             target = args.salida / name

@@ -1,13 +1,13 @@
 {
   "type": "CognitiveExperiment",
   "id": "LRC-001-A",
-  "record_version": 1,
+  "record_version": 2,
   "protocol": {
-    "version": "0.1",
+    "version": "0.2",
     "path": "../../contracts/LRC-001-A.md"
   },
-  "state": "design",
-  "research_question": "¿Cómo interviene la enumeración de categorías de la instrucción en las distinciones, la selección de antecedentes y la fundamentación de OP01?",
+  "state": "design_preregistered",
+  "research_question": "¿Qué diferencias observables aparecen en las distinciones, la selección de antecedentes y la fundamentación sociológica de OP01 al sustituir una instrucción enumerativa por una instrucción de identificación analítica abierta, manteniendo constantes los demás componentes observables de la solicitud?",
   "hypotheses": [
     {
       "id": "H1",
@@ -53,10 +53,6 @@
       "code": "OP01",
       "version": 1
     },
-    "observed_with": {
-      "code": "OP18",
-      "version": 1
-    },
     "provider": "azure-openai",
     "deployment": "gpt-6.2-sol",
     "model": "gpt-6.2-sol",
@@ -93,8 +89,8 @@
       "sha256": "66e32f91a580c5cac8e6e84526e4077db06a13c0579dba60bd0211e4cfbf1ce7"
     },
     "limits": {
-      "input_tokens": 6000,
-      "output_tokens": 4000,
+      "max_input_tokens": 6000,
+      "max_output_tokens": 4000,
       "timeout_seconds": 180,
       "calls_per_repetition": 1,
       "automatic_retries": 0
@@ -109,35 +105,65 @@
       "truncation": "disabled"
     },
     "evaluation": {
-      "version": "0.1",
+      "version": "0.2",
       "instrument": "matriz-mediaciones.md"
     }
+  },
+  "observation_reference": {
+    "code": "OP18",
+    "name": "Reflexividad",
+    "role": "conceptual_second_order_observation",
+    "executable_contract": false
   },
   "experimental_factor": {
     "json_pointer": "/instructions",
     "unit": "one_sentence",
-    "evidence": "diferencia-instruccion.json"
+    "evidence": "diferencia-instruccion.json",
+    "intervention": "Sustitución de una instrucción enumerativa por una instrucción de identificación analítica abierta.",
+    "shared_categorical_exposure": [
+      "question",
+      "objective",
+      "passages",
+      "shared_instructions",
+      "output_schema"
+    ]
   },
   "conditions": [
     {
       "id": "A",
-      "label": "Problematización orientada",
+      "label": "Instrucción enumerativa",
       "request_version": 1,
       "preview": "condicion-a.json",
       "sha256": "ce018c7071c5bff1e06414fc2dc4fcaee2eead98f57f9dca3529fdb0c3b14638",
-      "utf8_bytes": 5737,
-      "local_input_bound": 5993
+      "request_bytes_utf8": 5737,
+      "local_byte_guard": {
+        "margin_bytes": 256,
+        "checked_bytes": 5993,
+        "max_bytes": 6000
+      },
+      "preflight_input_tokens": null
     },
     {
       "id": "B",
-      "label": "Problematización abierta",
+      "label": "Instrucción de identificación analítica abierta",
       "request_version": 1,
       "preview": "condicion-b.json",
       "sha256": "f16f82c42a98e4686f9fe0bc3507da9dd50e7b3394e9ba0005062c4c8a5edeef",
-      "utf8_bytes": 5711,
-      "local_input_bound": 5967
+      "request_bytes_utf8": 5711,
+      "local_byte_guard": {
+        "margin_bytes": 256,
+        "checked_bytes": 5967,
+        "max_bytes": 6000
+      },
+      "preflight_input_tokens": null
     }
   ],
+  "preflight_tokenizer": {
+    "status": "unknown_no_compatible_tokenizer_verified",
+    "tool": null,
+    "version": null,
+    "method": null
+  },
   "budget": {
     "currency": "USD",
     "public_rate_in_per_million": "2.20",
@@ -150,13 +176,72 @@
     "observed_cost": null,
     "observed_usage": null
   },
+  "usage_capture": {
+    "provider_fields": [
+      "usage.input_tokens",
+      "usage.output_tokens",
+      "usage.output_tokens_details.reasoning_tokens",
+      "usage.total_tokens",
+      "usage.input_tokens_details.cached_tokens"
+    ],
+    "preserve_original_usage_when_available": true,
+    "billing_rule": "Utilizar las reglas de facturación del despliegue. No sumar nuevamente el razonamiento a la salida informada."
+  },
+  "randomization": {
+    "status": "frozen",
+    "preregistered_at_utc": "2026-12-05T00:36:06+00:00",
+    "seed_hex": "0158ff4e260a70ab05ea952d2d3bd533",
+    "seed_bits": 128,
+    "seed_source": "secrets.token_hex(16)",
+    "algorithm": "random.Random(int(seed_hex, 16)).randrange(len(admissible_sequences))",
+    "python_implementation": "CPython",
+    "python_version": "3.11.7",
+    "admissible_sequences": [
+      [
+        "AB",
+        "AB",
+        "BA"
+      ],
+      [
+        "AB",
+        "BA",
+        "AB"
+      ],
+      [
+        "BA",
+        "AB",
+        "AB"
+      ],
+      [
+        "BA",
+        "BA",
+        "AB"
+      ],
+      [
+        "BA",
+        "AB",
+        "BA"
+      ],
+      [
+        "AB",
+        "BA",
+        "BA"
+      ]
+    ],
+    "selected_index_zero_based": 4,
+    "selected_sequence": [
+      "BA",
+      "AB",
+      "BA"
+    ]
+  },
   "planned_repetitions": [
     {
       "slot": "R01",
       "block": 1,
       "order": 1,
-      "condition": "A",
-      "request_sha256": "ce018c7071c5bff1e06414fc2dc4fcaee2eead98f57f9dca3529fdb0c3b14638",
+      "condition": "B",
+      "request_sha256": "f16f82c42a98e4686f9fe0bc3507da9dd50e7b3394e9ba0005062c4c8a5edeef",
       "status": "planned",
       "authorization_id": null,
       "execution_id": null,
@@ -168,8 +253,8 @@
       "slot": "R02",
       "block": 1,
       "order": 2,
-      "condition": "B",
-      "request_sha256": "f16f82c42a98e4686f9fe0bc3507da9dd50e7b3394e9ba0005062c4c8a5edeef",
+      "condition": "A",
+      "request_sha256": "ce018c7071c5bff1e06414fc2dc4fcaee2eead98f57f9dca3529fdb0c3b14638",
       "status": "planned",
       "authorization_id": null,
       "execution_id": null,
@@ -181,8 +266,8 @@
       "slot": "R03",
       "block": 2,
       "order": 1,
-      "condition": "B",
-      "request_sha256": "f16f82c42a98e4686f9fe0bc3507da9dd50e7b3394e9ba0005062c4c8a5edeef",
+      "condition": "A",
+      "request_sha256": "ce018c7071c5bff1e06414fc2dc4fcaee2eead98f57f9dca3529fdb0c3b14638",
       "status": "planned",
       "authorization_id": null,
       "execution_id": null,
@@ -194,8 +279,8 @@
       "slot": "R04",
       "block": 2,
       "order": 2,
-      "condition": "A",
-      "request_sha256": "ce018c7071c5bff1e06414fc2dc4fcaee2eead98f57f9dca3529fdb0c3b14638",
+      "condition": "B",
+      "request_sha256": "f16f82c42a98e4686f9fe0bc3507da9dd50e7b3394e9ba0005062c4c8a5edeef",
       "status": "planned",
       "authorization_id": null,
       "execution_id": null,
@@ -207,8 +292,8 @@
       "slot": "R05",
       "block": 3,
       "order": 1,
-      "condition": "A",
-      "request_sha256": "ce018c7071c5bff1e06414fc2dc4fcaee2eead98f57f9dca3529fdb0c3b14638",
+      "condition": "B",
+      "request_sha256": "f16f82c42a98e4686f9fe0bc3507da9dd50e7b3394e9ba0005062c4c8a5edeef",
       "status": "planned",
       "authorization_id": null,
       "execution_id": null,
@@ -220,8 +305,8 @@
       "slot": "R06",
       "block": 3,
       "order": 2,
-      "condition": "B",
-      "request_sha256": "f16f82c42a98e4686f9fe0bc3507da9dd50e7b3394e9ba0005062c4c8a5edeef",
+      "condition": "A",
+      "request_sha256": "ce018c7071c5bff1e06414fc2dc4fcaee2eead98f57f9dca3529fdb0c3b14638",
       "status": "planned",
       "authorization_id": null,
       "execution_id": null,
@@ -232,12 +317,32 @@
   ],
   "executions": [],
   "observed_results": [],
+  "blinded_evaluation": {
+    "status": "pending_observed_results",
+    "instrument": "matriz-mediaciones.md",
+    "version": "0.2",
+    "masking": "partial",
+    "alias_mapping": null,
+    "presentation_order": null,
+    "pre_reveal_fields": [
+      "condition_guess",
+      "guess_confidence",
+      "guess_justification"
+    ],
+    "condition_guess_values": [
+      "A",
+      "B",
+      "undetermined"
+    ],
+    "keep_initial_evaluation_and_corrections": true
+  },
   "human_evaluations": [],
   "limitations": [
-    "Las dos condiciones conservan exposición categorial en la pregunta, el objetivo, los pasajes y restricciones comunes.",
-    "Se estima el efecto de sustituir una frase completa en una tarea y un corpus, con tres repeticiones por condición.",
-    "La cota local de entrada no mide el consumo de Azure. La tarifa efectiva sigue pendiente.",
-    "El ciego puede ser parcial porque una respuesta puede delatar su condición.",
-    "El transporte productivo todavía usa la instrucción fija TCE-002.1 y no habilita la variante B."
+    "Las dos condiciones conservan exposición categorial en la pregunta, el objetivo, los pasajes, las instrucciones compartidas y el esquema de respuesta.",
+    "El cambio de oración incluye cambios de redacción y longitud. Tres repeticiones por condición, una pregunta y un corpus permiten una comparación descriptiva circunscrita a este diseño.",
+    "El control local solo mide bytes. El conteo previo de tokens es desconocido y la tarifa efectiva está pendiente.",
+    "El cegamiento es parcial porque el contenido de la respuesta puede permitir inferir la condición.",
+    "OP18 es un referente conceptual. La matriz es de evaluación humana y el catálogo aún carece de contrato ejecutable para OP18.",
+    "El transporte productivo usa la instrucción fija TCE-002.1 y la variante B solo existe como previsualización local."
   ]
 }

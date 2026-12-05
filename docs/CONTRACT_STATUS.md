@@ -12,7 +12,7 @@ La revisión inicial se basó en `10131d97` y el incremento AT-002/TCE-001. La a
 | Proveedor externo | Transporte desacoplado preparado y probado localmente. La ejecución con proveedor contratado espera autorización y configuración efectivas. |
 | VEE-002 | Parcial. Dos nuevas capturas abiertas y abstención histórica conservada. Pendientes consulta confirmada, análisis real, contraste y revisión. |
 | LRC-001 | Propuesta experimental documentada. |
-| LRC-001-A v0.1 | Diseño local. Dos previsualizaciones verificadas y matriz de mediaciones sin ejecuciones. [Ficha del experimento](experiments/LRC-001-A/README.md). |
+| LRC-001-A v0.2 | Diseño preregistrado. Dos cuerpos originales verificados, matriz de mediaciones v0.2 y orden B–A, A–B, B–A. Validación local con 46 pruebas Python y sintaxis JavaScript. Sin ejecuciones. [Ficha del experimento](experiments/LRC-001-A/README.md). |
 
 [Implementación de AT-003](AT-003_IMPLEMENTATION.md).
 
