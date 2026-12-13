@@ -116,5 +116,5 @@ La verificación local de UX-001.1 aprobó la compilación, 11 pruebas Playwrigh
 - El Cuaderno permite registrar preguntas y consultar notas. La edición avanzada, la búsqueda bibliográfica y el registro de evidencias continúan disponibles en la interfaz anterior según los permisos del backend.
 - La vista del mapa permite seguir relaciones y versiones desde un objeto. El grafo explorable, los editores de análisis y las exportaciones quedan para incrementos posteriores.
 - La importación cubre PDF, DOCX y TXT. EPUB y OCR quedan para incrementos posteriores.
-- La bandeja permite evaluar operaciones y revisar transiciones frecuentes de KnowledgeEvents. La revisión de relaciones y la reformulación completa siguen en la interfaz anterior.
+- La bandeja permite evaluar operaciones, revisar KnowledgeEvents y reenviar propuestas en reformulación. La revisión de relaciones sigue en la interfaz anterior.
 - El piloto LRC-001-A se consulta bajo su rol vigente y conserva su estado observado. La evaluación ciega y las decisiones de habilitación se mantienen en sus contratos existentes.

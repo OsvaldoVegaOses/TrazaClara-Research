@@ -2,7 +2,8 @@ import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from uuid import uuid4
+from hashlib import sha256
+from uuid import UUID, uuid4
 
 KINDS = set("question line reflection source fragment concept observation hypothesis memo claim controversy".split())
 RELATIONS = set("supports contradicts derives_from contextualizes operationalizes responds_to refines supersedes questions relates_to".split())
@@ -60,7 +61,7 @@ class Research:
         self.path = path
         with self.transaction() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version > 6:
+            if version > 7:
                 raise RuntimeError("La base requiere una versión más reciente de TrazaClara.")
             if version == 0:
                 for table in ("projects", "objects", "events", "decisions", "activity", "tasks", "runs", "links"):
@@ -107,6 +108,12 @@ class Research:
                         seq INTEGER PRIMARY KEY, project TEXT NOT NULL, id TEXT NOT NULL,
                         version INTEGER NOT NULL, body TEXT NOT NULL, UNIQUE(project,id,version))""")
                 db.execute("PRAGMA user_version=6")
+            if version < 7:
+                db.execute("""CREATE TABLE creation_requests(
+                    actor TEXT NOT NULL, project TEXT NOT NULL, operation TEXT NOT NULL,
+                    request TEXT NOT NULL, fingerprint TEXT NOT NULL, record TEXT NOT NULL,
+                    PRIMARY KEY(actor,project,operation,request))""")
+                db.execute("PRAGMA user_version=7")
 
     @contextmanager
     def transaction(self, *, write=True):
@@ -167,6 +174,36 @@ class Research:
         self.audit(db, project, actor, "project.created")
         return result
 
+    def create_once(self, db, actor, project, table, data, create):
+        request = required(data.pop("request_id"))
+        if str(UUID(request)) != request:
+            raise Problem("La clave de creación debe ser un UUID canónico.")
+        fingerprint = sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        scope = (actor, project, table, request)
+        previous = db.execute("SELECT fingerprint,record FROM creation_requests "
+                              "WHERE actor=? AND project=? AND operation=? AND request=?", scope).fetchone()
+        if previous:
+            original, ident = previous
+            if original != fingerprint:
+                raise Problem("Esta clave de creación corresponde a otro contenido.", 409)
+            return self.get(db, table, project or ident, ident, 1)
+        result = create()
+        db.execute("INSERT INTO creation_requests VALUES(?,?,?,?,?,?)", (*scope, fingerprint, result["id"]))
+        return result
+
+    def provenance(self, db, project, item):
+        info = item.get("documentary") or {}
+        if item["provenance"] == "external_verified" and info and not info.get("text_origin"):
+            try:
+                document = self.get(db, "documents", project, info["document"], info["version"])
+            except Problem as error:
+                if error.status != 404:
+                    raise
+                return "external_pending"
+            if document["origin"] != "pubmed_central":
+                return "external_pending"
+        return item["provenance"]
+
     def references(self, db, project, refs):
         if not isinstance(refs, list) or len(refs) > 100:
             raise Problem("Las referencias deben ser una lista.")
@@ -176,7 +213,7 @@ class Research:
                 raise Problem("Cada referencia requiere ID y versión.")
             item = self.get(db, "objects", project, required(ref.get("id")), ref["version"])
             result.append(dict(id=item["id"], version=item["version"], kind=item["kind"],
-                               provenance=item["provenance"],
+                               provenance=self.provenance(db, project, item),
                                simulation=self.has_simulation(db, project, [item])))
         return result
 
@@ -236,8 +273,10 @@ class Research:
             provenance = ("external_verified" if all(
                 ref["provenance"] == "external_verified" for ref in refs if ref["kind"] == "source")
                 else "external_pending")
-        if documentary and documentary.get("origin") != "local_file":
-            provenance = "external_verified"
+        if documentary:
+            provenance = ("internal" if documentary["text_origin"] == "researcher_summary" else
+                          "external_verified" if documentary["text_origin"] == "publication"
+                          and documentary["source_verified"] else "external_pending")
         ident = data.get("id")
         version = 1
         previous = {}

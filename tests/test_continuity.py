@@ -67,10 +67,10 @@ class CE005(HTTPFixture, unittest.TestCase):
         return self.api(self.base + "/charter", dict(manifest, **data))
 
     def material(self, question):
-        source = self.obj("source", "Publicación del ejercicio")
+        source = self.obj("source", "Publicación del ejercicio", verification="Edición ficticia confirmada")
         imported = self.api(self.base + "/documents/manual", dict(
             level="abstract", source=source, locator="Resumen editorial", rights="Texto depositado para la prueba",
-            text="Aspiraciones y trayectorias son conceptos distintos."))
+            text="Aspiraciones y trayectorias son conceptos distintos.", text_origin="publication"))
         self.assertEqual(imported["state"], "captured")
         passage_url = self.base + "/documents/passage"
         payload = dict(document=imported["id"], version=1, locator="Resumen, frase 1",

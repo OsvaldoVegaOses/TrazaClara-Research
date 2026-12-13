@@ -63,9 +63,9 @@ class AT003(HTTPFixture, unittest.TestCase):
         question = self.obj("question", "¿Qué distingue expectativas y posibilidades?")
         self.charter(question, max_project_tasks=2)
         cycle = self.api(self.base + "/cycles", dict(trigger=question))
-        source = self.obj("source", "Publicación de prueba")
+        source = self.obj("source", "Publicación de prueba", verification="Publicación ficticia confirmada")
         document = self.api(self.base + "/documents/manual", dict(
-            source=source, level="abstract", text="Dos categorías", locator="p. 1", rights="Fixture"))
+            source=source, level="abstract", text="Dos categorías", locator="p. 1", rights="Fixture", text_origin="publication"))
         passage = self.api(self.base + "/documents/passage", dict(
             document=document["id"], version=1, excerpt="Dos categorías", locator="p. 1", subjects=[question], consulted=True))
         root = f"/cycles/{cycle['id']}"

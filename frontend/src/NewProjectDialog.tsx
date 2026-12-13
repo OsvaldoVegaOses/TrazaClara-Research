@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { api } from './api';
+import { api, creationBody } from './api';
 import type { Project } from './api';
 import { ErrorNotice } from './ui';
 
@@ -12,6 +12,7 @@ export function NewProjectDialog({ token, onCreated, onDismiss }: {
   const dialog = useRef<HTMLDialogElement>(null);
   const name = useRef<HTMLInputElement>(null);
   const submitting = useRef(false);
+  const drafts = useRef(new Map<string, string>());
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [waiting, setWaiting] = useState(false);
@@ -42,7 +43,9 @@ export function NewProjectDialog({ token, onCreated, onDismiss }: {
     setWaiting(true);
     setFailure('');
     try {
-      const project = created ?? await api<Project>(token, '', { body: { title: title.trim(), subtitle: subtitle.trim() } });
+      const project = created ?? await api<Project>(token, '', {
+        body: creationBody(drafts.current, { title: title.trim(), subtitle: subtitle.trim() }),
+      });
       setCreated(project);
       const projects = await api<Project[]>(token);
       dialog.current?.close();

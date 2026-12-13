@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ApiError, api, projectPath } from './api';
+import { ApiError, api, creationBody, projectPath } from './api';
 import type { Lineage, Project, ResearchObject } from './api';
 import { ErrorNotice, refKey } from './ui';
 
@@ -12,6 +12,7 @@ export function NotebookEntryDialog({ token, project, kind, question, questions,
   const dialog = useRef<HTMLDialogElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const submitting = useRef(false);
+  const drafts = useRef(new Map<string, string>());
   const [base, setBase] = useState(question);
   const [text, setText] = useState(question?.text ?? '');
   const [reference, setReference] = useState('');
@@ -62,9 +63,9 @@ export function NotebookEntryDialog({ token, project, kind, question, questions,
     setFailure('');
     try {
       const related = questions.find(item => refKey(item) === reference);
+      const body = { kind, text: content, ...(related ? { refs: [{ id: related.id, version: related.version }] } : {}) };
       const saved = await api<ResearchObject>(token, projectPath(project.id, 'objects'), {
-        body: { kind, text: content, ...(base ? { id: base.id, version: base.version } : {}),
-          ...(related ? { refs: [{ id: related.id, version: related.version }] } : {}) },
+        body: base ? { ...body, id: base.id, version: base.version } : creationBody(drafts.current, body),
       });
       dialog.current?.close();
       onSaved(saved);

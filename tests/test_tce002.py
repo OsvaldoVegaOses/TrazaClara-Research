@@ -42,7 +42,7 @@ class TCE002(HTTPFixture, unittest.TestCase):
         self.data = dict(subject=self.question, inputs=[self.passage, self.second], objective="Delimitar los mecanismos")
 
     def capture(self, doi, pmcid, excerpt):
-        source = self.obj("source", pmcid)
+        source = self.obj("source", pmcid, verification="PMCID y versión de la publicación confirmados para la prueba.")
         with self.research.transaction() as db:
             documents = Documents(self.research)
             document = documents.capture(db, PROJECT, "investigadora", source, dict(

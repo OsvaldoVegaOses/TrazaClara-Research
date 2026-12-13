@@ -77,6 +77,9 @@ class CognitiveEngine:
         total = len(request["objective"]) + sum(map(len, request["framework"] + request["restrictions"]))
         for ref in request["context"]:
             obj = self.research.get(db, "objects", request["project"], ref["id"], ref["version"])
+            if (obj.get("documentary") and ref.get("provenance") == "external_verified"
+                    and self.research.provenance(db, request["project"], obj) != "external_verified"):
+                raise Problem("La procedencia documental requiere revisión antes de utilizar este contexto.", 409)
             total += len(obj["text"])
             records.append(dict(ref=ref, text=obj["text"]))
         if total > request["budget"]["max_characters"]:

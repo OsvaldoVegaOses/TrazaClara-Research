@@ -7,6 +7,15 @@ import { useResource } from './useResource';
 
 const field = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
 
+function TextOriginField() {
+  return <label>Autoría del contenido<select name="text_origin" defaultValue="" required>
+    <option value="" disabled>Seleccionar autoría</option>
+    <option value="publication">Texto o resumen publicado</option>
+    <option value="researcher_summary">Resumen elaborado por mí</option>
+    <option value="unclassified">Autoría por comprobar</option>
+  </select></label>;
+}
+
 function LibraryDialog<T>({ title, button, onDismiss, save, onSaved, children, ready = true }: {
   title: string;
   button: string;
@@ -77,6 +86,7 @@ export function ImportDocumentForm({ token, project, sources, fromInbox, onDismi
     const source = sources.find(item => refKey(item) === selected);
     const metadata = {
       level: field(form, 'level'), locator: field(form, 'locator'), rights: field(form, 'rights'),
+      text_origin: field(form, 'text_origin'),
       ...(source ? { source: { id: source.id, version: source.version } }
         : { title: field(form, 'title'), authors: field(form, 'authors'), year: field(form, 'year'), doi: field(form, 'doi') }),
     };
@@ -111,6 +121,7 @@ export function ImportDocumentForm({ token, project, sources, fromInbox, onDismi
     <label>Tipo de contenido<select name="level" defaultValue="full_text">
       <option value="full_text">Texto completo</option><option value="abstract">Resumen</option>
     </select></label>
+    <TextOriginField />
     <label>Localizador general (opcional)<input name="locator" placeholder="URL, referencia o ubicación del original" /></label>
     {!!sources.length && <label>Fuente de origen<select value={selected} onChange={event => setSelected(event.target.value)}>
       <option value="">Crear una fuente</option>
@@ -140,9 +151,10 @@ export function DocumentForm({ token, project, sources, onDismiss, onSaved }: {
     const title = field(form, 'title');
     const details = {
       level: field(form, 'level'), locator: field(form, 'locator'), rights: field(form, 'rights'), text: field(form, 'text'),
+      text_origin: field(form, 'text_origin'),
     };
     if (Object.values(details).some(value => !value) || (!source && !title)) {
-      throw new Error('Completa la fuente, el tipo de contenido, el localizador, la base de acceso y el texto.');
+      throw new Error('Completa la fuente, el tipo y la autoría del contenido, el localizador, la base de acceso y el texto.');
     }
     if (!source) {
       const request = sourceRequest ?? crypto.randomUUID();
@@ -175,9 +187,23 @@ export function DocumentForm({ token, project, sources, onDismiss, onSaved }: {
       <option value="" disabled>Seleccionar tipo</option>
       <option value="abstract">Resumen</option><option value="full_text">Texto completo</option>
     </select></label>
+    <TextOriginField />
     <label>Localizador del documento<input name="locator" placeholder="URL, DOI, capítulo o referencia de archivo" required /></label>
     <label>Procedencia y base de acceso<input name="rights" placeholder="Origen del texto y permiso de uso" required /></label>
     <label>Contenido del documento<textarea name="text" rows={5} placeholder="Pega el resumen o el texto completo" required /></label>
+  </LibraryDialog>;
+}
+
+export function SourceVerification({ token, project, source, onDismiss, onSaved }: {
+  token: string; project: string; source: ResearchObject;
+  onDismiss: () => void; onSaved: (record: ResearchObject) => void;
+}) {
+  return <LibraryDialog title="Verificar fuente" button="Registrar verificación" onDismiss={onDismiss} onSaved={onSaved}
+    save={form => api<ResearchObject>(token, projectPath(project, 'objects'), {
+      body: { kind: 'source', id: source.id, version: source.version, text: source.text, verification: field(form, 'verification') },
+    })}>
+    <p>{source.text} · v{source.version}. La verificación se registra en una nueva versión.</p>
+    <label>Cómo verificaste la fuente<textarea name="verification" rows={3} maxLength={50000} required /></label>
   </LibraryDialog>;
 }
 

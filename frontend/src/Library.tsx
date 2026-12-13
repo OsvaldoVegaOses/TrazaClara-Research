@@ -45,6 +45,7 @@ function DocumentContent({ token, data, record, onInspect, onPassage }: {
     <dl className="facts">
       <div><dt>Localizador</dt><dd>{record.locator}</dd></div>
       <div><dt>Procedencia</dt><dd>{label(record.origin)}</dd></div>
+      <div><dt>Autoría del contenido</dt><dd>{label(record.text_origin ?? 'unclassified')}{record.text_author && ` · ${record.text_author}`}</dd></div>
       {(record.rights || record.license) && <div><dt>Base de acceso</dt><dd>{record.rights ?? record.license}</dd></div>}
       {!!source?.authors?.length && <div><dt>Autoría de la ficha</dt><dd>{source.authors.join(', ')}</dd></div>}
       {source?.year && <div><dt>Año</dt><dd>{source.year}</dd></div>}
@@ -98,10 +99,12 @@ export function Library({ token, data, refresh, onInspect }: {
   const objects = chronological(latest(data.objects));
   const sources = objects.filter(item => item.kind === 'source' && !item.simulation && !item.simulation_in_foundation);
   const documents = chronological(latest(data.documents));
+  const historical = data.documents.filter(item => item.origin === 'human_import' && !item.text_origin);
   function documentSaved(record: Document) {
     setAdding(undefined);
     setOpened(record.id);
-    setFeedback(record.duplicate ? 'Este archivo ya está registrado en el proyecto.' : 'Documento registrado.');
+    setFeedback(record.duplicate ? record.origin === 'human_import' ? 'Esta captura ya está registrada.'
+      : 'Este archivo ya está registrado en el proyecto.' : 'Documento registrado.');
     refresh();
   }
   function passageSaved(record: ResearchObject) {
@@ -136,15 +139,17 @@ export function Library({ token, data, refresh, onInspect }: {
         : <ul className="record-list">{documents.map(item => {
           const source = resolve(data, item.source);
           const title = item.title ?? source?.bibliography?.title ?? source?.text ?? item.locator;
+          const location = item.origin === 'human_import' && item.locator !== title ? item.locator : '';
           const expanded = opened === item.id;
           const controls = `${documentPanel}-${item.id}`;
           return <li key={refKey(item)}>
             <button type="button" className="record-row" aria-expanded={expanded} aria-controls={controls}
-              aria-label={`${expanded ? 'Cerrar' : 'Abrir'} documento: ${clipped(title, 150)}`}
+              aria-label={`${expanded ? 'Cerrar' : 'Abrir'} documento: ${clipped(title, 150)}${location ? ` · ${clipped(location, 120)}` : ''}`}
               onClick={() => setOpened(expanded ? '' : item.id)}>
               <span className="record-icon"><FileText size={17} aria-hidden="true" /></span>
               <span className="record-copy"><strong>{clipped(title, 150)}</strong>
-                <small>{label(item.level)} · v{item.version} · {item.format?.toUpperCase() ?? label(item.origin)}</small></span>
+                <small>{label(item.level)} · v{item.version} · {item.format?.toUpperCase() ?? label(item.origin)}
+                  {location && ` · ${clipped(location, 120)}`}</small></span>
               {item.origin === 'simulation' && <Badge value="simulation" />}
               <ChevronDown size={16} aria-hidden="true" />
             </button>
@@ -154,6 +159,15 @@ export function Library({ token, data, refresh, onInspect }: {
           </li>;
         })}</ul>}
     </Panel>
+    {!!historical.length && <Panel title="Capturas manuales por revisar"><div className="panel-content">
+      <p>Comprueba la autoría y, si corresponde, registra otra captura vinculada a la fuente verificada. Las citas anteriores conservan su versión.</p>
+      <ul className="plain-list">{historical.map(item => <li key={refKey(item)}>
+        <strong>{item.locator} · v{item.version}</strong> · {item.actor}
+        <RefButton data={data} reference={item.source} onInspect={onInspect} />
+        {data.objects.filter(row => row.documentary?.document === item.id && row.documentary?.version === item.version)
+          .map(row => <RefButton key={refKey(row)} data={data} reference={row} onInspect={onInspect} />)}
+      </li>)}</ul>
+    </div></Panel>}
     <RecordsView key={registeredPassage} page="biblioteca" data={data} onInspect={onInspect} />
     {adding === 'manual' && canContribute && <DocumentForm token={token} project={data.project.id} sources={sources}
       onDismiss={sourceCreated => { setAdding(undefined); if (sourceCreated) refresh(); }} onSaved={documentSaved} />}

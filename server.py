@@ -66,7 +66,10 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
                     return [row for row in r.rows(db, "projects")
                             if db.execute("SELECT 1 FROM members WHERE project=? AND actor=?",
                                           (row["id"], actor)).fetchone()]
-                return r.project(db, actor, data.get("title"), data.get("subtitle", ""))
+                def create_project():
+                    return r.project(db, actor, data.get("title"), data.get("subtitle", ""))
+                return (r.create_once(db, actor, "", "projects", data, create_project)
+                        if "request_id" in data else create_project())
             project = parts[3]
             role = r.access(db, project, actor)
             tail = parts[4:]
@@ -159,6 +162,15 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
                 if tail == ["configurations"]:
                     return complexity.configuration(r, db, project, actor, data)
                 if tail == ["objects"]:
+                    if "request_id" in data:
+                        if (data.get("kind") not in ("question", "memo")
+                                or {"id", "version", "capture_request"} & data.keys()):
+                            raise Problem("La clave de creación se admite para preguntas y memos nuevos.")
+                        def create_entry():
+                            item = r.object(db, project, actor, data)
+                            orchestrator.on_object_registered(db, project, actor, item)
+                            return item
+                        return r.create_once(db, actor, project, "objects", data, create_entry)
                     source_id = None
                     if "capture_request" in data:
                         request = required(data["capture_request"])

@@ -1,5 +1,11 @@
 # Estado de desarrollo
 
+## Correcciones de la revisión de la primera entrega
+
+- Biblioteca distingue la autoría del contenido, la coincidencia literal y la verificación de la versión de fuente. El Cuaderno conserva las lecturas propias y los pasajes citados. Las capturas manuales históricas quedan disponibles para revisión y los cambios en localizador o condiciones de uso generan otra captura.
+- Los formularios de proyecto, pregunta y memo recuperan la creación tras perder la respuesta. La bandeja de React reenvía propuestas en reformulación, conserva el borrador ante HTTP 409 y mantiene la evaluación previa del ciclo.
+- Pasaron 75 pruebas Python, 23 casos sintéticos de Playwright, compilación y regresión de la interfaz anterior. El flujo de CI incorpora React y queda por verificar en GitHub. [Resultados y ficha provisional de memoria](13_12/TrazaClara_Revision_87fabe8.md#implementación-en-la-copia-local).
+
 ## Primera entrega operativa de investigación y revisión
 
 - React permite crear un proyecto, registrar pregunta, memo, fuente, documento y pasaje consultado, y volver desde la interpretación a la versión citada. Se verificaron el conflicto de versión, la recuperación de una captura tras perder la respuesta y el aislamiento entre proyectos.

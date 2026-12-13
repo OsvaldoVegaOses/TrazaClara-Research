@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from uuid import uuid4
 
 from pilot import seed
 from orchestrator import ProviderResult, ResearchOrchestrator, Simulation
@@ -105,8 +106,38 @@ class Flow(HTTPFixture, unittest.TestCase):
             self.api(path, existing)
         self.assertEqual(error.exception.code, 400)
         del existing["source_title"]
-        self.assertEqual(self.api(path, existing), captured)
+        self.assertEqual(self.api(path, existing), dict(captured, duplicate=True))
         self.assertEqual(len(self.api(self.base)["objects"]), 1)
+
+    def test_creation_request_is_atomic_and_scoped(self):
+        key = str(uuid4())
+        collection = "/api/projects"
+        for kind, path, fields in (
+            ("project", collection, {"title": "Mismo título"}),
+            ("question", self.base + "/objects", {"kind": "question", "text": "Misma pregunta"}),
+            ("memo", self.base + "/objects", {"kind": "memo", "text": "Mismo memo"}),
+        ):
+            with self.subTest(kind=kind):
+                request = dict(fields, request_id=key if kind != "memo" else str(uuid4()))
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    results = list(pool.map(lambda _: self.api(path, request), range(2)))
+                self.assertEqual(results[0], results[1])
+                original = results[0]
+                different = dict(request, **({"title": "Otro título"} if kind == "project" else {"text": "Otro texto"}))
+                with self.assertRaises(HTTPError) as conflict:
+                    self.api(path, different)
+                self.assertEqual(conflict.exception.code, 409)
+                self.assertNotEqual(self.api(path, dict(fields, request_id=str(uuid4())))["id"], original["id"])
+                project = f"{collection}/{original['id']}" if kind == "project" else self.base
+                activities = self.api(project)["activity"]
+                records = [item for item in activities
+                           if (item["kind"] == "project.created" if kind == "project" else item.get("subject") == original["id"])]
+                self.assertEqual(len(records), 1)
+        other = self.api(collection, dict(title="Mismo título", request_id=key), actor="externo")
+        self.assertNotEqual(other["id"], self.api(collection, dict(title="Mismo título", request_id=key))["id"])
+        other_object = self.api(f"{collection}/{other['id']}/objects",
+                                dict(kind="question", text="Misma pregunta", request_id=key), actor="externo")
+        self.assertEqual(other_object["project"], other["id"])
 
     def test_create_project_authentication_isolation_and_restart(self):
         collection = "/api/projects"

@@ -221,6 +221,8 @@ function renderDocuments(view, objects) {
   if (sources.length && state.role !== "reviewer") {
     form(view, [["source","Fuente del documento",objectChoices(sources)],
       ["level","Contenido incorporado",{abstract:"Resumen",full_text:"Texto completo"}],
+      ["text_origin","Autoría del contenido",{unclassified:"Autoría por comprobar",publication:"Texto o resumen publicado",
+        researcher_summary:"Resumen elaborado por mí"}],
       ["locator","Localizador del documento"],["rights","Procedencia y base de acceso"],
       ["text","Contenido del documento"]], "Registrar documento", data => save("documents/manual",
       {...data,source:sources.find(item => item.id === data.source)}));
@@ -230,11 +232,14 @@ function renderDocuments(view, objects) {
       {source:sources.find(item => item.id === data.source),identifier:data.identifier,public_identifier:data.consent === "yes"}));
   }
   for (const document of state.documents) {
+    const authorship = {unclassified:"Autoría por comprobar",publication:"Texto o resumen publicado",
+      researcher_summary:"Resumen del investigador"};
     const detail = card(view, document.level === "abstract" ? "Resumen registrado" : "Texto completo registrado",
-      [document.title, document.locator, document.origin, document.license, "v" + document.version].filter(Boolean).join(" · "));
+      [document.title, document.locator, document.origin, authorship[document.text_origin ?? "unclassified"],
+        document.text_author, document.rights ?? document.license, "v" + document.version].filter(Boolean).join(" · "));
     const text = element("p");
     detail.append(button("Ver contenido", async () => {
-      text.textContent = (await api("/" + active + "/documents/" + document.id)).text;
+      text.textContent = (await api("/" + active + "/documents/" + document.id + "?version=" + document.version)).text;
     }),text);
     if (state.role !== "reviewer" && document.origin !== "simulation") {
       form(detail, [["locator","Localizador del pasaje"],["excerpt","Pasaje consultado"],

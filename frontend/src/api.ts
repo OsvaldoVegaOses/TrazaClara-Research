@@ -8,7 +8,8 @@ export type ResearchObject = Row & {
   simulation_in_foundation?: boolean;
   bibliography?: { doi?: string; url?: string; title?: string; mode?: string; authors?: string[]; year?: number };
   documentary?: { document: string; version: number; locator: string; location?: string;
-    paraphrase?: string; level: string; consulted_by?: string };
+    paraphrase?: string; level: string; consulted_by?: string; origin?: string; text_origin?: string;
+    text_author?: string; literal_match?: boolean; source_verified?: boolean };
   classification?: { level?: string; natures?: string[]; provenance?: {
     dependencies?: Ref[]; method?: string; context?: string; limitations?: string[];
   } };
@@ -63,6 +64,7 @@ export type DocumentLocation = { id: string; label: string; text: string };
 export type DocumentInbox = { directory: string; files: string[] };
 export type Document = Row & { title?: string; level: string; locator: string; source: Ref; origin: string; doi?: string;
   text?: string; url?: string; publication_version?: string; rights?: string; license?: string;
+  text_origin?: string; text_author?: string;
   filename?: string; format?: string; original_sha256?: string; extracted_sha256?: string;
   extraction_status?: 'extracted' | 'unavailable'; locations?: DocumentLocation[]; duplicate?: boolean };
 export type Activity = Row & { kind: string; subject?: string; event?: string; operation?: string; cycle?: string; case?: string };
@@ -101,6 +103,13 @@ export function projectPath(project: string, ...parts: string[]) {
 
 export function documentPath(project: string, document: string, version: number, ...parts: string[]) {
   return projectPath(project, 'documents', document, ...parts) + `?version=${version}`;
+}
+
+export function creationBody(drafts: Map<string, string>, body: object) {
+  const fingerprint = JSON.stringify(body);
+  const requestId = drafts.get(fingerprint) ?? crypto.randomUUID();
+  drafts.set(fingerprint, requestId);
+  return { ...body, request_id: requestId };
 }
 
 export async function api<T>(token: string, path = '', options: { body?: object; signal?: AbortSignal; binary?: boolean } = {}): Promise<T> {

@@ -14,7 +14,7 @@ const observed = process.env.UX001_OBSERVATION_DB;
 const project = 'piloto-futuro-restringido';
 const credentials = Object.fromEntries(
   ['local', 'contributor', 'visitor', 'first', 'second', 'retry', 'refresh', 'isolated', 'questions', 'reviewer', 'library', 'library-compat', 'bib',
-    'delivery', 'review-owner', 'delivery-reviewer', 'delivery-reader']
+    'delivery', 'review-owner', 'delivery-reviewer', 'delivery-reader', 'replay', 'recapture']
     .map(name => [name, randomBytes(32).toString('hex')]),
 );
 const python = process.env.TRAZACLARA_PYTHON || 'python';
@@ -125,9 +125,10 @@ async function reviewFixture(page: Page, grouped: boolean) {
     policy: { level: 'AU1', catalogs: ['crossref'] } }, owner);
   let cycle = await post(page, base + '/cycles', { trigger: question }, owner);
   const cyclePath = base + `/cycles/${cycle.id}`;
-  const source = await post(page, base + '/objects', { kind: 'source', text: 'Fuente ficticia para revisión' }, owner);
+  const source = await post(page, base + '/objects',
+    { kind: 'source', text: 'Fuente ficticia para revisión', verification: 'Edición ficticia confirmada' }, owner);
   const document = await post(page, base + '/documents/manual',
-    { source, level: 'abstract', text: 'Dos vías plausibles.', locator: 'p. 1', rights: 'Ficticio' }, owner);
+    { source, level: 'abstract', text: 'Dos vías plausibles.', locator: 'p. 1', rights: 'Ficticio', text_origin: 'publication' }, owner);
   const passage = await post(page, base + '/documents/passage', {
     document: document.id, version: document.version, excerpt: 'Dos vías plausibles.', locator: 'p. 1', subjects: [question], consulted: true,
   }, owner);
@@ -142,6 +143,118 @@ async function projectSnapshot(page: Page, path: string, actor: string) {
   const response = await page.request.get(`${url}/api/projects${path}`, { headers: headersFor(actor) });
   expect(response.ok()).toBe(true);
   return response.json();
+}
+
+test('reintenta proyecto, pregunta y memo si la respuesta se pierde tras guardar', async ({ page }) => {
+  const actor = 'replay';
+  const lostOnce = async (path: string) => {
+    const sent: string[] = [];
+    await page.route(path, async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      sent.push(route.request().postDataJSON().request_id);
+      if (sent.length !== 1) return route.continue();
+      expect((await route.fetch()).ok()).toBe(true);
+      await route.abort('connectionreset');
+    });
+    return sent;
+  };
+  const sameKey = (keys: string[]) => {
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  };
+  const retry = async (submit: ReturnType<Page['getByRole']>, dialog: ReturnType<Page['getByRole']>) => {
+    await submit.click();
+    await expect(dialog.getByRole('alert')).toContainText('No se pudo conectar con TrazaClara');
+    await submit.click();
+    await expect(dialog).toHaveCount(0);
+  };
+  await login(page, actor);
+  const projects = await lostOnce(`${url}/api/projects`);
+  await firstProject(page).click();
+  const dialog = newProject(page);
+  await dialog.getByLabel('Nombre del proyecto').fill('Proyecto con respuesta perdida');
+  await retry(dialog.getByRole('button', { name: 'Crear proyecto', exact: true }), dialog);
+  sameKey(projects);
+  await expect(page.getByLabel('Proyecto activo').getByRole('option')).toHaveCount(1);
+  const id = await page.getByLabel('Proyecto activo').inputValue();
+  const objects = `${url}/api/projects/${id}/objects`;
+  await nav(page, 'Cuaderno').click();
+  let requests = await lostOnce(objects);
+  await page.getByRole('button', { name: 'Nueva pregunta', exact: true }).click();
+  await newQuestion(page).getByLabel('Pregunta de investigación').fill('Pregunta con respuesta perdida');
+  await retry(newQuestion(page).getByRole('button', { name: 'Guardar pregunta' }), newQuestion(page));
+  sameKey(requests);
+  await page.unroute(objects);
+  requests = await lostOnce(objects);
+  await page.getByRole('button', { name: 'Nuevo memo', exact: true }).click();
+  const memo = page.getByRole('dialog', { name: 'Nuevo memo' });
+  await memo.getByLabel('Contenido del memo').fill('Memo con respuesta perdida');
+  await retry(memo.getByRole('button', { name: 'Guardar memo' }), memo);
+  sameKey(requests);
+  const result = await projectSnapshot(page, `/${id}`, actor);
+  expect(result.objects.map((item: { kind: string }) => item.kind)).toEqual(['question', 'memo']);
+  expect(result.activity.map((item: { kind: string }) => item.kind))
+    .toEqual(['project.created', 'object.recorded', 'object.recorded']);
+});
+
+for (const grouped of [false, true]) {
+  test(`reformula y reenvía una propuesta ${grouped ? 'agrupada' : 'independiente'} con su motivo`, async ({ page }) => {
+    const owner = 'review-owner';
+    const reviewer = 'delivery-reviewer';
+    const fixture = grouped ? await reviewFixture(page, true) : undefined;
+    const project = fixture?.project ?? await post(page, '', { title: 'Reformulación independiente' }, owner);
+    const base = `/${project.id}`;
+    if (!grouped) await post(page, base + '/members', { actor: reviewer, role: 'reviewer', reason: 'Ensayo' }, owner);
+    const event = fixture?.run.events[0] ?? (await post(page, base + '/events', {
+      title: 'Propuesta que puede reformularse', types: ['AV02'], kind: 'concept', transformation: 'Distinción inicial',
+      argument: 'Argumento inicial', refs: [],
+    }, owner)).id;
+    const decide = base + `/events/${typeof event === 'string' ? event : event.id}/review`;
+    await login(page, reviewer);
+    await page.getByLabel('Proyecto activo').selectOption(project.id);
+    await nav(page, 'Revisión epistemológica').click();
+    const proposal = page.locator('section.panel').filter({ has: page.getByRole('heading', { name: 'Decisión sobre KnowledgeEvent' }) });
+    if (grouped) {
+      const evaluation = page.locator('section.panel').filter({ has: page.getByRole('heading', { name: 'Evaluación de la operación' }) });
+      await evaluation.getByLabel('Decisión', { exact: true }).selectOption('accept_result');
+      await evaluation.getByLabel('Adecuación', { exact: true }).selectOption('limited');
+      await evaluation.getByLabel('Justificación').fill('Evaluación previa de la operación.');
+      await evaluation.getByRole('button', { name: 'Registrar evaluación de la operación' }).click();
+      await expect(evaluation.getByText('Evaluación previa de la operación.')).toBeVisible();
+    }
+    await proposal.getByLabel('Decisión', { exact: true }).selectOption('reformulate');
+    await proposal.getByLabel('Justificación').fill('Delimitar el alcance.');
+    await proposal.getByRole('button', { name: 'Registrar decisión del KnowledgeEvent' }).click();
+    await expect(proposal.getByText('Delimitar el alcance.', { exact: true })).toBeVisible();
+
+    await proposal.getByLabel('Argumento reformulado').fill('Argumento conservado en el borrador.');
+    await proposal.getByLabel('Transformación reformulada').fill('Transformación delimitada.');
+    await proposal.getByLabel('Motivo del reenvío').fill('Se restringió la atribución.');
+    if (!grouped) {
+      await post(page, decide, { action: 'resubmit', version: 2, reason: 'Otra sesión',
+        argument: 'Argumento concurrente', transformation: 'Transformación concurrente' }, owner);
+      await post(page, decide, { action: 'reformulate', version: 3, reason: 'Revisar versión concurrente' }, owner);
+      const rejected = page.waitForResponse(response => response.url().endsWith(decide) && response.status() === 409);
+      await proposal.getByRole('button', { name: 'Reenviar propuesta' }).click();
+      await rejected;
+      await expect(proposal.getByText('Revisar versión concurrente', { exact: true })).toBeVisible();
+      await expect(proposal.getByLabel('Argumento reformulado')).toHaveValue('Argumento conservado en el borrador.');
+      await expect(proposal.getByLabel('Motivo del reenvío')).toHaveValue('Se restringió la atribución.');
+      await expect(proposal.getByRole('button', { name: 'Reenviar propuesta' })).toBeDisabled();
+      await page.getByRole('button', { name: 'Ya revisé la versión actual' }).click();
+    }
+    const changed = page.waitForResponse(response => response.url().endsWith(decide) && response.ok());
+    await proposal.getByRole('button', { name: 'Reenviar propuesta' }).click();
+    const version = grouped ? 3 : 5;
+    expect(await (await changed).json()).toMatchObject({ version, state: 'proposed' });
+    await login(page, reviewer);
+    await page.getByLabel('Proyecto activo').selectOption(project.id);
+    await nav(page, 'Revisión epistemológica').click();
+    await expect(proposal.getByRole('heading', { name: new RegExp(`v${version}$`) })).toBeVisible();
+    await expect(proposal.getByText('Se restringió la atribución.', { exact: true })).toBeVisible();
+    if (grouped) await expect(page.getByText('Evaluación previa de la operación.', { exact: true })).toBeVisible();
+  });
 }
 
 test('entrega 2 · una propuesta agrupada se puede revisar desde su ciclo', async ({ page }) => {
@@ -299,6 +412,7 @@ test('entrega 1 · desde una sesión vacía se escribe y se recupera el origen e
   const capture = page.getByRole('dialog', { name: 'Registrar documento' });
   await capture.getByLabel('Título de la fuente').fill('Publicación de prueba de campo');
   await capture.getByLabel('Tipo de contenido').selectOption('abstract');
+  await capture.getByLabel('Autoría del contenido').selectOption('publication');
   await capture.getByLabel('Localizador del documento').fill('Resumen, sección 1');
   await capture.getByLabel('Procedencia y base de acceso').fill('Material ficticio de uso libre');
   await capture.getByLabel('Contenido del documento').fill(captureText);
@@ -425,7 +539,9 @@ test('A y C · la primera creación abre el Escritorio y asigna propietario', as
   await form.getByRole('button', { name: 'Crear proyecto', exact: true }).click();
   const response = await saved;
   expect(response.ok()).toBe(true);
-  expect(response.request().postDataJSON()).toEqual({ title: 'Investigación territorial', subtitle: 'Agenda de trabajo' });
+  expect(response.request().postDataJSON()).toEqual({
+    title: 'Investigación territorial', subtitle: 'Agenda de trabajo', request_id: expect.any(String),
+  });
   const { id } = await response.json();
   await expect(form).toHaveCount(0);
   await expect(page.getByLabel('Proyecto activo')).toHaveValue(id);
@@ -608,7 +724,7 @@ test('registra la primera pregunta desde el Escritorio y otra desde el Cuaderno'
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText('Pregunta registrada.', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: first, exact: true })).toBeVisible();
-  expect(requests).toEqual([{ kind: 'question', text: first }]);
+  expect(requests).toEqual([{ kind: 'question', text: first, request_id: expect.any(String) }]);
   await page.getByRole('button', { name: 'Examinar pregunta' }).click();
   const inspector = page.getByRole('complementary', { name: 'Inspector y contexto' });
   await expect(inspector.getByText('Pregunta · v1', { exact: true })).toBeVisible();
@@ -627,7 +743,8 @@ test('registra la primera pregunta desde el Escritorio y otra desde el Cuaderno'
   await expect(field).toHaveValue(second);
   await save.click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByLabel('Filtrar objetos')).toHaveValue('');
+  await expect(page.getByLabel('Filtrar objetos')).toHaveValue('sin coincidencias');
+  await page.getByLabel('Filtrar objetos').fill('');
   await expect(page.getByText(first, { exact: true })).toBeVisible();
   await expect(page.getByText(second, { exact: true })).toBeVisible();
   await nav(page, 'Escritorio').click();
@@ -706,6 +823,7 @@ test('Biblioteca registra un documento desde cero y un pasaje de la versión con
   const content = 'El informe presenta un registro de entrevistas. ' + excerpt;
   await form.getByLabel('Título de la fuente').fill(title);
   await form.getByLabel('Tipo de contenido').selectOption('full_text');
+  await form.getByLabel('Autoría del contenido').selectOption('publication');
   await form.getByLabel('Localizador del documento').fill('Informe de prueba, capítulo 2');
   await form.getByLabel('Procedencia y base de acceso').fill('Material propio para la prueba');
   await form.getByLabel('Contenido del documento').fill(content);
@@ -786,6 +904,7 @@ test('Biblioteca vincula una fuente existente y restringe la escritura al rol co
   await form.getByLabel('Fuente de origen').selectOption(`${source.id}@1`);
   await expect(form.getByLabel('Título de la fuente')).toHaveCount(0);
   await form.getByLabel('Tipo de contenido').selectOption('abstract');
+  await form.getByLabel('Autoría del contenido').selectOption('publication');
   await form.getByLabel('Localizador del documento').fill('Resumen, p. 1');
   await form.getByLabel('Procedencia y base de acceso').fill('Material propio');
   await form.getByLabel('Contenido del documento').fill('Extracto de prueba para una identidad revisora.');
@@ -811,6 +930,44 @@ test('Biblioteca vincula una fuente existente y restringe la escritura al rol co
     headers: headersFor('reviewer'), data: { source_title: 'Fuente sin permiso de escritura' },
   });
   expect(forbidden.status()).toBe(403);
+});
+
+test('distingue las recapturas manuales y conserva la autoría del resumen', async ({ page }) => {
+  const actor = 'recapture';
+  const { id } = await post(page, '', { title: 'Recapturas ficticias' }, actor);
+  const base = `/${id}`;
+  const source = await post(page, base + '/objects', { kind: 'source', text: 'Formulario ficticio' }, actor);
+  await login(page, actor);
+  await nav(page, 'Biblioteca').click();
+  await page.getByRole('button', { name: /Formulario ficticio.*Fuente/ }).click();
+  const inspector = page.getByRole('complementary', { name: 'Inspector y contexto' });
+  await inspector.getByRole('button', { name: 'Verificar fuente' }).click();
+  const verification = page.getByRole('dialog', { name: 'Verificar fuente' });
+  await verification.getByLabel('Cómo verificaste la fuente').fill('Edición y contenido sintéticos cotejados.');
+  await verification.getByRole('button', { name: 'Registrar verificación' }).click();
+  await expect(inspector.getByText('Fuente externa verificada')).toBeVisible();
+  await inspector.getByRole('button', { name: 'Cerrar inspector' }).click();
+  const capture = async (locator: string, rights: string, status: string) => {
+    await page.getByRole('button', { name: 'Registrar documento', exact: true }).click();
+    const form = page.getByRole('dialog', { name: 'Registrar documento' });
+    await form.getByLabel('Fuente de origen').selectOption(`${source.id}@2`);
+    await form.getByLabel('Tipo de contenido').selectOption('abstract');
+    await form.getByLabel('Autoría del contenido').selectOption('researcher_summary');
+    await form.getByLabel('Localizador del documento').fill(locator);
+    await form.getByLabel('Procedencia y base de acceso').fill(rights);
+    await form.getByLabel('Contenido del documento').fill('Redacción propia de la investigadora.');
+    await form.getByRole('button', { name: 'Guardar documento' }).click();
+    await expect(page.getByText(status, { exact: true })).toBeVisible();
+  };
+  await capture('Línea 1', 'Material propio', 'Documento registrado.');
+  await capture('Línea 7', 'Solo uso interno', 'Documento registrado.');
+  await capture('Línea 7', 'Solo uso interno', 'Esta captura ya está registrada.');
+  await expect(page.getByRole('button', { name: /Abrir documento: Formulario ficticio.*Línea 1/ })).toBeVisible();
+  await expect(page.getByText('Solo uso interno', { exact: true })).toBeVisible();
+  await expect(page.getByText('Resumen del investigador · recapture', { exact: true })).toBeVisible();
+  const result = await projectSnapshot(page, base, actor);
+  expect(result.documents).toHaveLength(2);
+  expect(result.documents.map((item: { rights: string }) => item.rights)).toEqual(['Material propio', 'Solo uso interno']);
 });
 
 test('Biblioteca conserva la referencia de la fuente al reintentar la captura', async ({ page }) => {
@@ -840,6 +997,7 @@ test('Biblioteca conserva la referencia de la fuente al reintentar la captura', 
   const form = page.getByRole('dialog', { name: 'Registrar documento' });
   await form.getByLabel('Título de la fuente').fill('Informe compatible');
   await form.getByLabel('Tipo de contenido').selectOption('abstract');
+  await form.getByLabel('Autoría del contenido').selectOption('publication');
   await form.getByLabel('Localizador del documento').fill('Resumen, p. 1');
   await form.getByLabel('Procedencia y base de acceso').fill('Texto propio');
   await form.getByLabel('Contenido del documento').fill('Resumen para la prueba de compatibilidad.');
@@ -884,6 +1042,7 @@ test('BIB-001 importa, lee y vincula un original desde el navegador y la carpeta
     name: 'texto de investigación.txt', mimeType: 'text/plain', buffer: raw,
   });
   await upload.getByLabel('Procedencia y base de acceso').fill('Archivo sintético propio.');
+  await upload.getByLabel('Autoría del contenido').selectOption('publication');
   await upload.getByText('Ficha bibliográfica opcional').click();
   await upload.getByLabel('Título bibliográfico').fill('Primera ficha BIB-001');
   await upload.getByLabel('Autoría (una persona por línea)').fill('Autora de prueba');
@@ -941,6 +1100,7 @@ test('BIB-001 importa, lee y vincula un original desde el navegador y la carpeta
   const inbox = page.getByRole('dialog', { name: 'Importar desde la carpeta de entrada' });
   await inbox.getByLabel('Archivo de la carpeta').selectOption(inboxFilename);
   await inbox.getByLabel('Procedencia y base de acceso').fill('Material sintético para el corpus.');
+  await inbox.getByLabel('Autoría del contenido').selectOption('unclassified');
   await inbox.getByRole('button', { name: 'Importar documento' }).click();
   await expect(page.getByText('Documento preparado en la carpeta local.', { exact: true })).toBeVisible();
   const after = await (await page.request.get(base, { headers })).json();

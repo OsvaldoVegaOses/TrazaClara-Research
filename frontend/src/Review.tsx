@@ -88,6 +88,45 @@ function DecisionForm({ type, choices, unableToAccept = false, submit, formId, s
   </form>;
 }
 
+function ReformulationForm({ item, blocked, submit }: {
+  item: KnowledgeEvent; blocked: boolean; submit: (body: object) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState<{ argument: string; transformation: string; reason: string }>();
+  const [failure, setFailure] = useState('');
+  const submitting = useRef(false);
+  const available = item.state === 'reformulation';
+  if (!available && !draft) return null;
+  const values = draft ?? { argument: item.argument ?? '', transformation: item.transformation ?? '', reason: '' };
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting.current || !available || blocked || Object.values(values).some(value => !value.trim())) return;
+    submitting.current = true;
+    setFailure('');
+    try {
+      await submit({ action: 'resubmit', argument: values.argument.trim(), transformation: values.transformation.trim(),
+        reason: values.reason.trim(), version: item.version });
+      setDraft(undefined);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 409)) {
+        setFailure(error instanceof Error ? error.message : 'No se pudo reenviar la propuesta.');
+      }
+    } finally {
+      submitting.current = false;
+    }
+  }
+  return <form className="decision-form" onSubmit={save}>
+    {!available && <p>Se conservó el borrador. La versión vigente ya salió de reformulación.</p>}
+    <label>Argumento reformulado<textarea value={values.argument} required rows={4} maxLength={50000}
+      readOnly={!available} onChange={event => setDraft({ ...values, argument: event.target.value })} /></label>
+    <label>Transformación reformulada<textarea value={values.transformation} required rows={3} maxLength={50000}
+      readOnly={!available} onChange={event => setDraft({ ...values, transformation: event.target.value })} /></label>
+    <label>Motivo del reenvío<textarea value={values.reason} required rows={3} maxLength={50000}
+      readOnly={!available} onChange={event => setDraft({ ...values, reason: event.target.value })} /></label>
+    {failure && <ErrorNotice>{failure}</ErrorNotice>}
+    {available && <button className="button primary" type="submit" disabled={blocked}>Reenviar propuesta</button>}
+  </form>;
+}
+
 function EventReview({ item, data, onInspect, send, blocked, anchor }: {
   item: KnowledgeEvent; data: ProjectData; onInspect: Inspect; send: (request: Submit) => Promise<void>;
   blocked: boolean; anchor?: string;
@@ -95,15 +134,18 @@ function EventReview({ item, data, onInspect, send, blocked, anchor }: {
   const actions = item.state === 'proposed' ? ['review', 'reject', 'reformulate', ...(item.mode === 'formal' ? [] : ['accept'])]
     : item.state === 'in_review' ? ['accept', 'reject', 'reformulate']
     : item.state === 'grounded' || item.state === 'contrasted' ? ['review'] : [];
+  const decision = data.decisions.find(row => row.id === item.decision);
+  const decisionPath = projectPath(data.project.id, 'events', item.id, 'review');
   return <Panel title="Decisión sobre KnowledgeEvent"><div className="panel-content">
     <div className="badges"><Badge value={item.state} />{item.origin && <Badge value={item.origin} />}
       {item.simulation_in_foundation && item.origin !== 'simulation' && <Badge value="simulation">Incluye insumos simulados</Badge>}</div>
     <h3 className="reading" tabIndex={anchor ? -1 : undefined} id={anchor}>{item.title} · v{item.version}</h3><p>{item.argument}</p>
     {item.transformation && <p className="reading">{item.transformation}</p>}
+    {decision && <div className="recorded"><strong>{label(decision.action)} · {decision.actor}</strong><p>{decision.reason}</p></div>}
     {!!item.refs?.length && <div className="reference-list">{item.refs.map(ref => <RefButton key={refKey(ref)} data={data} reference={ref} onInspect={onInspect} />)}</div>}
-    {actions.length ? <DecisionForm key={refKey(item)} type="event" choices={actions} blocked={blocked}
-      submit={body => send({ path: projectPath(data.project.id, 'events', item.id, 'review'), body: { ...body, version: item.version } })} />
-      : <p className="muted">Esta versión carece de una transición disponible en este espacio.</p>}
+    {item.state !== 'reformulation' && !!actions.length && <DecisionForm key={refKey(item)} type="event" choices={actions} blocked={blocked}
+      submit={body => send({ path: decisionPath, body: { ...body, version: item.version } })} />}
+    <ReformulationForm item={item} blocked={blocked} submit={body => send({ path: decisionPath, body })} />
   </div></Panel>;
 }
 
@@ -159,6 +201,7 @@ export function Review({ data, token, focus, select, refresh, refreshing, onInsp
   const events = latest(data.events);
   const queue = data.review_queue;
   const queued = new Set(queue.map(key));
+  const groupedEvents = new Set(cycles.flatMap(cycle => cycle.history?.flatMap(entry => entry.outcome?.events ?? []) ?? []));
   const archived: ReviewItem[] = [
     ...cycles.filter(cycle => cycle.history?.some(item => item.assessment) ||
       (cycle.state === 'stopped' && cycle.history?.some(item => item.outcome))).map(cycle => ({
@@ -169,6 +212,11 @@ export function Review({ data, token, focus, select, refresh, refreshing, onInsp
       kind: 'run' as const, id: run.id, version: run.version, priority: 2,
       rationale: run.outcome?.justification ?? '', state: 'reviewed',
     })),
+    ...events.filter(event => !groupedEvents.has(event.id)
+      && data.events.some(version => version.id === event.id && version.state === 'reformulation')).map(event => ({
+        kind: 'event' as const, id: event.id, version: event.version, priority: 2,
+        rationale: event.argument ?? '', state: event.state ?? '',
+      })),
   ].filter(item => !queued.has(key(item)));
   const active = [...queue, ...archived].find(item => key(item) === focus) ?? queue[0] ?? archived[0];
   const cycle = active?.kind === 'cycle' ? cycles.find(item => item.id === active.id) : undefined;
@@ -245,12 +293,9 @@ export function Review({ data, token, focus, select, refresh, refreshing, onInsp
         submit={body => send({ path: projectPath(data.project.id, 'cycles', cycle.id, 'decide'),
           body: { ...body, version: cycle.version } })} /> : <p>Evalúa el resultado antes de cerrar el ciclo.</p>)}
     </div></Panel>}
-    {!!proposals.length && <Panel title="Propuestas registradas"><ul className="plain-list details-body">
-      {proposals.map(item => <li key={item.id}>{item.title} · v{item.version} <Badge value={item.state} /></li>)}
-    </ul></Panel>}
-    {pending.map(item => <EventReview key={item.id} item={item} data={data} onInspect={onInspect} send={send} blocked={blocked}
+    {proposals.map(item => <EventReview key={item.id} item={item} data={data} onInspect={onInspect} send={send} blocked={blocked}
       anchor={`${anchor}-event-${item.id}`} />)}
-    {itemEvent && <EventReview item={itemEvent} data={data} onInspect={onInspect} send={send} blocked={blocked} />}
+    {itemEvent && <EventReview key={itemEvent.id} item={itemEvent} data={data} onInspect={onInspect} send={send} blocked={blocked} />}
     {cycle?.history?.slice(0, -1).map((entry, index) => entry.assessment && <Panel key={index} title={`Evaluación de la operación ${index + 1}`}>
       <div className="panel-content"><RecordedAssessment assessment={entry.assessment} /></div>
     </Panel>)}

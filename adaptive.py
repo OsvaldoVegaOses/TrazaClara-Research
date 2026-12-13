@@ -70,6 +70,8 @@ class Adaptive:
 
         questions = charter["questions"] if charter else []
         fragments = [row for row in objects if row["kind"] == "fragment"]
+        verified = [row for row in fragments if row["provenance"] == "external_verified"]
+        checked_fragments = [row for row in verified if r.provenance(db, project, row) == "external_verified"]
         controversies = [row for row in status if row["contested"] and row["status"] != "superseded"]
         pending = [row for row in events if row["state"] in {"proposed", "in_review"}]
         state = dict(charter=charter["version"] if charter else None, questions=questions,
@@ -77,10 +79,12 @@ class Adaptive:
                      pending=refs(pending), fragments=refs(fragments),
                      operations=refs(r.latest(db, "operations", project)),
                      epistemic_profiles=refs(r.latest(db, "epistemic", project)))
+        if len(verified) != len(checked_fragments):
+            state["verified_fragments"] = refs(checked_fragments)
         for previous in r.latest(db, "cycles", project):
             if previous["trigger"] == trigger and previous["snapshot"] == state:
                 return previous
-        frontier, candidates = self.frontier(trigger, questions, fragments, controversies)
+        frontier, candidates = self.frontier(trigger, questions, checked_fragments, controversies)
         selected, reason = self.select(charter, candidates)
         result = r.put(db, "cycles", project, actor, dict(
             trigger=trigger, snapshot=state, candidates=candidates, selected=selected, reason=reason,
@@ -225,6 +229,10 @@ class Adaptive:
                           if item["operation"] == data.get("operation")), None)
         if not candidate or any(row["candidate"] == candidate for row in history):
             raise Problem("Seleccione una operación candidata pendiente.", 409)
+        inputs = candidate["inputs"]
+        if any(saved.get("provenance") == "external_verified" and current["provenance"] != "external_verified"
+               for saved, current in zip(inputs, r.references(db, project, inputs), strict=True)):
+            raise Problem("Vuelva a evaluar los pasajes con procedencia verificable.", 409)
         plan = cycle.get("plan")
         if not planning.fresh(r, db, project, plan):
             raise Problem("Cambió el estado utilizado para planificar. Revise el plan.", 409)

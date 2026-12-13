@@ -16,6 +16,7 @@ from research import Problem, required
 
 REPOSITORY = "https://pmc.ncbi.nlm.nih.gov/api/oai/v1/mh/"
 LEVELS = {"abstract", "full_text"}
+TEXT_ORIGINS = {"publication", "researcher_summary", "unclassified"}
 
 
 class DirectRepository(HTTPRedirectHandler):
@@ -109,11 +110,13 @@ class Documents:
     def capture(self, db, project, actor, source, data):
         r = self.r
         digest = sha256(data["text"].encode()).hexdigest()
+        manual_fields = ("locator", "rights", "text_origin", "text_author") if data["origin"] == "human_import" else ()
         previous = next((item for item in r.latest(db, "documents", project)
                          if (item["source"], item["level"], item["sha256"], item["origin"]) ==
-                         (source, data["level"], digest, data["origin"])), None)
+                         (source, data["level"], digest, data["origin"])
+                         and all(item.get(field) == data.get(field) for field in manual_fields)), None)
         if previous:
-            return previous
+            return dict(previous, duplicate=True) if manual_fields else previous
         return self.record_capture(db, project, actor, source, data, digest)
 
     def record_capture(self, db, project, actor, source, data, digest):
@@ -127,9 +130,11 @@ class Documents:
         r = self.r
         r.access(db, project, actor, "contribute")
         level = options([data.get("level")], LEVELS)[0]
+        text_origin = options([data.get("text_origin", "unclassified")], TEXT_ORIGINS)[0]
         content = dict(
             origin="human_import", level=level, text=required(data.get("text")),
-            locator=required(data.get("locator")), rights=required(data.get("rights")))
+            locator=required(data.get("locator")), rights=required(data.get("rights")), text_origin=text_origin,
+            **({"text_author": actor} if text_origin == "researcher_summary" else {}))
         source = data.get("source")
         if "source_title" in data:
             if source is not None:
@@ -148,9 +153,14 @@ class Documents:
         content = self.repository.read_inbox(project, self.shared_inbox, name)
         return self.import_file(project, actor, name, content, data, "inbox")
 
-    def existing_file(self, db, project, digest):
+    def existing_file(self, db, project, actor, digest, data):
+        source = self.source(db, project, data["source"]) if data.get("source") is not None else None
+        text_origin = data.get("text_origin")
         return next((item for item in self.r.latest(db, "documents", project)
-                     if item["origin"] == "local_file" and item["original_sha256"] == digest), None)
+                     if item["origin"] == "local_file" and item["original_sha256"] == digest
+                     and (source is None or item["source"] == source)
+                     and (text_origin is None or item.get("text_origin", "unclassified") == text_origin)
+                     and (text_origin != "researcher_summary" or item.get("text_author") == actor)), None)
 
     def duplicate(self, capture):
         self.original(capture)
@@ -167,16 +177,17 @@ class Documents:
             if len(raw) > MAX_FILE_BYTES:
                 raise Problem("El archivo supera el límite de 25 MiB.", 413)
             digest = sha256(raw).hexdigest()
-            existing = self.existing_file(db, project, digest)
+            existing = self.existing_file(db, project, actor, digest, data)
         if existing:
             return self.duplicate(existing)
         level = options([data.get("level", "full_text")], LEVELS)[0]
+        text_origin = options([data.get("text_origin", "unclassified")], TEXT_ORIGINS)[0]
         rights = required(data.get("rights"))
         locator = required(data.get("locator") or name)
         extractor, metadata, locations = extract(format_name, raw)
         with r.transaction() as db:
             r.access(db, project, actor, "contribute")
-            existing = self.existing_file(db, project, digest)
+            existing = self.existing_file(db, project, actor, digest, data)
             if existing:
                 return self.duplicate(existing)
             source_ref = data.get("source")
@@ -193,6 +204,7 @@ class Documents:
                 filename=name, format=format_name, size=len(raw), received_via=received_via,
                 extractor=extractor, original_sha256=original, extracted_sha256=extracted,
                 location_count=len(locations), extraction_status="extracted" if text else "unavailable",
+                text_origin=text_origin, **({"text_author": actor} if text_origin == "researcher_summary" else {}),
             ), sha256(text.encode("utf-8")).hexdigest())
 
     @staticmethod
@@ -235,7 +247,7 @@ class Documents:
             r.access(db, project, actor, "search")
             return self.capture(db, project, actor, source,
                                 dict(work, origin=origin, level="full_text", locator=identifier,
-                                     identity=identity))
+                                     identity=identity, text_origin="publication"))
 
     def passage(self, db, project, actor, data):
         r = self.r
@@ -261,12 +273,17 @@ class Documents:
         if any(ref["kind"] != "question" for ref in subjects):
             raise Problem("Vincule únicamente preguntas de investigación.")
         paraphrase = required(data["paraphrase"]) if data.get("paraphrase") else None
+        source = self.source(db, project, document["source"])
+        text_origin = document.get("text_origin", "publication" if document["origin"] == "pubmed_central" else "unclassified")
         fragment = r.object(db, project, actor, dict(
-            kind="fragment", text=excerpt, refs=[document["source"], *subjects],
-            classification=dict(level="research_record", natures=["documentary"])),
+            kind="fragment", text=excerpt, refs=[source, *subjects],
+            classification=dict(level="analytical_interpretation" if text_origin == "researcher_summary" else "research_record",
+                                natures=["documentary"])),
             documentary=dict(document=document["id"], version=document["version"], level=document["level"],
-                             locator=locator, paraphrase=paraphrase, consulted_by=actor,
-                             **({"location": section["id"], "origin": document["origin"]} if section else {})))
+                             locator=locator, paraphrase=paraphrase, consulted_by=actor, literal_match=True,
+                             origin=document["origin"], text_origin=text_origin, text_author=document.get("text_author"),
+                             source_verified=source["provenance"] == "external_verified",
+                             **({"location": section["id"]} if section else {})))
         r.audit(db, project, actor, "document.passage_consulted", document=document["id"], fragment=fragment["id"],
                 level=document["level"])
         return fragment

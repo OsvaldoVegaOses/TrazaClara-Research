@@ -182,7 +182,7 @@ function Session({ token, initialProjects, onExit }: { token: string; initialPro
           {page !== 'escritorio' && <div className="page-title"><div><span className="eyebrow">{data.project.title}</span><h1>{active.name}</h1></div></div>}
           {page === 'escritorio' && <Dashboard data={data} experiment={experiment} onInspect={inspect} navigate={navigate}
             questionAction={questionAction} />}
-          {page === 'cuaderno' && <RecordsView key={entryFeedback?.key} data={data} page={page} onInspect={inspect}
+          {page === 'cuaderno' && <RecordsView data={data} page={page} onInspect={inspect}
             action={canAddQuestion && <div className="library-actions">{questionAction}
               <button className="button" type="button" aria-haspopup="dialog" onClick={() => setEntry({ kind: 'memo' })}>
                 <Plus size={16} aria-hidden="true" /> Nuevo memo

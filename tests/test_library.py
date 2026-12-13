@@ -206,3 +206,87 @@ class Library(HTTPFixture, unittest.TestCase):
         self.assertEqual(passage["documentary"]["locator"], "Página 2 · Capítulo de resultados")
         self.assertEqual(passage["documentary"]["version"], 1)
 
+    def test_documentary_admission_requires_publication_and_verified_source_version(self):
+        question = self.obj("question", "¿Qué consigna el formulario?")
+        source = self.obj("source", "Formulario ficticio")
+        self.api(self.base + "/charter", dict(
+            purpose="Revisar el formulario", questions=[question], scope="Ensayo", epistemology="Interpretativa",
+            methodology="Lectura", ethics="Ficticio", review="Humana", reason="Ensayo",
+            policy=dict(level="AU1", catalogs=["crossref"])))
+        cycle = self.api(self.base + "/cycles", dict(trigger=question))
+        assess = self.base + f"/cycles/{cycle['id']}/assess"
+        excerpt = "El formulario consigna una renuncia."
+        fields = dict(source=source, level="full_text", locator="Línea 1", rights="Prueba", text_origin="publication")
+
+        def capture(ref, origin="publication", text=excerpt):
+            return self.api(self.base + "/documents/manual", dict(fields, source=ref, text=text, text_origin=origin))
+
+        def uploaded(ref):
+            return self.upload(self.base, "formulario.txt", excerpt.encode(),
+                               dict(source=ref, rights=fields["rights"], text_origin="publication"))
+
+        def cite(document, text=excerpt):
+            return self.api(self.base + "/documents/passage", dict(
+                document=document["id"], version=document["version"], excerpt=text, locator="Línea 1",
+                location="line-1", subjects=[question], consulted=True))
+
+        imported = uploaded(source)
+        manual = capture(source)
+        pending = [cite(manual), cite(imported)]
+        for item, origin in zip(pending, ("human_import", "local_file")):
+            self.assertEqual(item["provenance"], "external_pending")
+            self.assertEqual(item["documentary"]["origin"], origin)
+            self.assertTrue(item["documentary"]["literal_match"])
+            self.assertFalse(item["documentary"]["source_verified"])
+
+        legacy_capture = {key: value for key, value in manual.items() if key != "text_origin"}
+        legacy_info = {key: value for key, value in pending[0]["documentary"].items()
+                       if key not in {"origin", "text_origin", "source_verified", "literal_match", "text_author"}}
+        with self.research.transaction() as db:
+            historical = self.research.put(db, "documents", self.project, "investigadora", legacy_capture)
+            historical_passage = self.research.put(db, "objects", self.project, "investigadora", dict(
+                pending[0], provenance="external_verified", documentary=dict(legacy_info, document=historical["id"])))
+
+        verified = self.api(self.base + "/objects", dict(kind="source", id=source["id"], version=1,
+                            text=source["text"], verification="Editorial y edición confirmadas en el original."))
+        positive_document = uploaded(verified)
+        self.assertNotEqual(positive_document["id"], imported["id"])
+        self.assertEqual(positive_document["original_sha256"], imported["original_sha256"])
+        positives = [cite(capture(verified)), cite(positive_document)]
+        own = "Mi lectura es que la decisión fue libre."
+        summary = cite(capture(verified, "researcher_summary", own), own)
+        self.assertEqual((summary["provenance"], summary["documentary"]["text_author"]), ("internal", "investigadora"))
+        self.assertTrue(summary["documentary"]["source_verified"])
+        memo = self.api(self.base + "/documents/interpretation", dict(passage=summary, text="Examinar el supuesto."))
+        self.assertEqual(memo["refs"][0]["id"], summary["id"])
+        for item in [*pending, summary, historical_passage]:
+            with self.assertRaises(HTTPError) as error:
+                self.api(assess, dict(version=cycle["version"], passages=[item], purpose="Distinguir registro y lectura."))
+            self.assertEqual(error.exception.code, 400)
+        for item in positives:
+            self.assertEqual(item["provenance"], "external_verified")
+        assessed = self.api(assess, dict(version=cycle["version"], passages=positives, purpose="Leer el registro."))
+        self.assertIn("OP01", [item["operation"] for item in assessed["analysis_candidates"]])
+        state = self.api(self.base)
+        self.assertIn(historical_passage, state["objects"])
+        self.assertEqual((state["runs"], state["events"]), ([], []))
+
+    def test_manual_recapture_preserves_metadata_and_pinned_citation(self):
+        source = self.obj("source", "Documento ficticio pendiente")
+        path = self.base + "/documents/manual"
+        fields = dict(source=source, level="full_text", text="Registro común.", locator="Línea 1",
+                      rights="Material propio", text_origin="publication")
+        original = self.api(path, fields)
+        passage = self.api(self.base + "/documents/passage", dict(
+            document=original["id"], version=original["version"], excerpt=fields["text"],
+            locator=fields["locator"], consulted=True))
+        changed = dict(fields, locator="Línea 7", rights="Solo uso interno")
+        recapture = self.api(path, changed)
+        self.assertNotEqual(original["id"], recapture["id"])
+        self.assertEqual(original["sha256"], recapture["sha256"])
+        self.assertEqual(self.api(path, changed), dict(recapture, duplicate=True))
+        pinned = passage["documentary"]
+        prior = self.api(self.base + f"/documents/{pinned['document']}?version={pinned['version']}")
+        self.assertEqual((prior["locator"], prior["rights"]), ("Línea 1", "Material propio"))
+        self.assertEqual((recapture["locator"], recapture["rights"]), ("Línea 7", "Solo uso interno"))
+

@@ -7,7 +7,7 @@ import { CalibrationCard, ExperimentCard } from './views';
 import type { Experiment } from './api';
 import type { Inspect, Resource } from './views';
 import { useResource } from './useResource';
-import { PassageFollowUp } from './LibraryForms';
+import { PassageFollowUp, SourceVerification } from './LibraryForms';
 
 function safeLink(value?: string) {
   try {
@@ -25,9 +25,11 @@ export function Inspector({ data, token, selection, onInspect, close, revision, 
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [followUp, setFollowUp] = useState<'interpretation' | 'operation'>();
+  const [verifying, setVerifying] = useState(false);
   const [saved, setSaved] = useState('');
   useEffect(() => {
     setFollowUp(undefined);
+    setVerifying(false);
     setSaved('');
     if (selection) heading.current?.focus();
   }, [selection]);
@@ -48,6 +50,9 @@ export function Inspector({ data, token, selection, onInspect, close, revision, 
   const currentCase = data.review_queue.find(item => item.kind === 'cycle' && !cycles.find(cycle => cycle.id === item.id)?.history?.at(-1)?.assessment);
   const versions = row ? data.objects.filter(item => item.id === row.id).sort((a, b) => b.version - a.version) : [];
   const interpretation = row?.kind === 'memo' && row.classification?.level === 'analytical_interpretation';
+  const textOrigin = version?.text_origin ?? matching?.text_origin;
+  const capture = data.documents.find(item => item.id === version?.document && item.version === version?.version);
+  const historicalCapture = capture && capture.origin !== 'pubmed_central' && !version?.text_origin;
   const links = row ? latest(data.links.filter(item => [item.left, item.right].some(ref => refKey(ref) === refKey(row)))) : [];
   const originalUrl = safeLink(matching?.url ?? row?.bibliography?.url);
   const knowledge = status?.event ? latest(data.events).find(item => item.id === status.event) : undefined;
@@ -82,13 +87,22 @@ export function Inspector({ data, token, selection, onInspect, close, revision, 
           <details><summary>Identificador</summary><p className="details-body"><code>{row.id}</code></p></details>
         </section>
         <section className="context-card"><h3>{row.kind === 'fragment' || row.kind === 'source' ? 'Procedencia documental' : 'Procedencia'}</h3>
-          {row.provenance && <Badge value={row.provenance} />}
+          {row.provenance && <Badge value={historicalCapture ? 'external_pending' : row.provenance} />}
           {(row.proposed_origin === 'simulation' || row.simulation_in_foundation) && <Badge value="simulation" />}
           {row.verification && <p>{row.verification}</p>}
+          {canContribute && row.kind === 'source' && row.provenance === 'external_pending'
+            && !row.simulation_in_foundation && versions[0]?.version === row.version &&
+            <button className="button" type="button" aria-haspopup="dialog" onClick={() => setVerifying(true)}>Verificar fuente</button>}
+          {verifying && row.kind === 'source' && <SourceVerification token={token} project={data.project.id} source={row}
+            onDismiss={() => setVerifying(false)} onSaved={record => { setVerifying(false); refresh(); onInspect(record); }} />}
           {row.bibliography?.doi && <p>DOI <code>{row.bibliography.doi}</code></p>}
           {version && <dl className="facts document-facts"><div><dt>Localizador</dt><dd>{version.locator}</dd></div>
             <div><dt>Nivel de acceso</dt><dd>{label(version.level)} · v{version.version}</dd></div>
+            <div><dt>Autoría del contenido</dt><dd>{label(textOrigin ?? 'unclassified')}{version.text_author && ` · ${version.text_author}`}</dd></div>
+            {version.literal_match && <div><dt>Cotejo</dt><dd>Coincide con el texto de la captura</dd></div>}
+            {version.source_verified !== undefined && <div><dt>Fuente citada</dt><dd>{version.source_verified ? 'Verificada' : 'Pendiente de verificación'}</dd></div>}
             {version.consulted_by && <div><dt>Consulta registrada</dt><dd>{version.consulted_by}</dd></div>}</dl>}
+          {historicalCapture && <p>Captura histórica con autoría pendiente de revisión.</p>}
           {version?.paraphrase && <div className="separate"><h4>Paráfrasis registrada</h4><p>{version.paraphrase}</p></div>}
           {document.error && <ErrorNotice>{document.error}</ErrorNotice>}
           {!!document.data && !matching && <ErrorNotice>La API devolvió otro documento o versión. Se conserva el localizador del pasaje.</ErrorNotice>}
