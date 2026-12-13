@@ -214,7 +214,8 @@ class Research:
                     pending.append(("objects", event["target"]))
         return False
 
-    def object(self, db, project, actor, data, *, catalog_metadata=False, documentary=None, observation_frame=None):
+    def object(self, db, project, actor, data, *, catalog_metadata=False, documentary=None, observation_frame=None,
+               new_id=None):
         from evidence import classification
 
         kind = data.get("kind")
@@ -235,7 +236,7 @@ class Research:
             provenance = ("external_verified" if all(
                 ref["provenance"] == "external_verified" for ref in refs if ref["kind"] == "source")
                 else "external_pending")
-        if documentary:
+        if documentary and documentary.get("origin") != "local_file":
             provenance = "external_verified"
         ident = data.get("id")
         version = 1
@@ -273,7 +274,7 @@ class Research:
             item_data["documentary"] = documentary
         elif previous.get("documentary"):
             item_data["provenance"] = "external_pending"
-        item = self.put(db, "objects", project, actor, item_data, ident, version)
+        item = self.put(db, "objects", project, actor, item_data, ident or new_id, version)
         trigger = {"source": "source.registered", "fragment": "source.fragmented",
                    "hypothesis": "hypothesis.proposed", "controversy": "controversy.opened",
                    "reflection": "reflection.created"}.get(kind, "object.recorded")

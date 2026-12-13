@@ -1,5 +1,6 @@
 """Versioned documentary captures and human-confirmed passages."""
 import re
+from pathlib import Path
 from unicodedata import normalize as unicode_normalize
 from hashlib import sha256
 from urllib.error import HTTPError
@@ -8,6 +9,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from xml.etree import ElementTree
 
 from evidence import options
+from bibliography import Bibliography
+from document_repository import DocumentRepository, MAX_FILE_BYTES, extract, file_format
 from research import Problem, required
 
 
@@ -91,9 +94,11 @@ def fetch_open_work(identifier):
 
 
 class Documents:
-    def __init__(self, research, fetch=fetch_open_work):
+    def __init__(self, research, fetch=fetch_open_work, *, data_dir=None, shared_inbox=False):
         self.r = research
         self.fetch = fetch
+        self.repository = DocumentRepository(data_dir if data_dir is not None else Path(research.path).parent / "data")
+        self.shared_inbox = shared_inbox
 
     def source(self, db, project, value):
         source = self.r.references(db, project, [value])[0]
@@ -109,6 +114,10 @@ class Documents:
                          (source, data["level"], digest, data["origin"])), None)
         if previous:
             return previous
+        return self.record_capture(db, project, actor, source, data, digest)
+
+    def record_capture(self, db, project, actor, source, data, digest):
+        r = self.r
         item = r.put(db, "documents", project, actor, dict(data, source=source, sha256=digest, state="captured"))
         r.audit(db, project, actor, "document.captured", document=item["id"], source=source,
                 origin=data["origin"], level=data["level"])
@@ -118,10 +127,89 @@ class Documents:
         r = self.r
         r.access(db, project, actor, "contribute")
         level = options([data.get("level")], LEVELS)[0]
-        source = self.source(db, project, data.get("source"))
-        return self.capture(db, project, actor, source, dict(
+        content = dict(
             origin="human_import", level=level, text=required(data.get("text")),
-            locator=required(data.get("locator")), rights=required(data.get("rights"))))
+            locator=required(data.get("locator")), rights=required(data.get("rights")))
+        source = data.get("source")
+        if "source_title" in data:
+            if source is not None:
+                raise Problem("Seleccione una fuente existente o indique el título de una nueva.")
+            source = r.object(db, project, actor, dict(kind="source", text=data["source_title"]))
+        return self.capture(db, project, actor, self.source(db, project, source), content)
+
+    def inbox(self, db, project, actor):
+        self.r.access(db, project, actor, "contribute")
+        return self.repository.inbox(project, self.shared_inbox)
+
+    def import_inbox(self, project, actor, data):
+        with self.r.transaction(write=False) as db:
+            self.r.access(db, project, actor, "contribute")
+        name = data.get("filename")
+        content = self.repository.read_inbox(project, self.shared_inbox, name)
+        return self.import_file(project, actor, name, content, data, "inbox")
+
+    def existing_file(self, db, project, digest):
+        return next((item for item in self.r.latest(db, "documents", project)
+                     if item["origin"] == "local_file" and item["original_sha256"] == digest), None)
+
+    def duplicate(self, capture):
+        self.original(capture)
+        self.repository.locations(capture["extracted_sha256"])
+        return dict(capture, duplicate=True)
+
+    def import_file(self, project, actor, name, raw, data, received_via="upload"):
+        r = self.r
+        with r.transaction(write=False) as db:
+            r.access(db, project, actor, "contribute")
+            format_name = file_format(name)
+            if not raw:
+                raise Problem("El archivo está vacío.")
+            if len(raw) > MAX_FILE_BYTES:
+                raise Problem("El archivo supera el límite de 25 MiB.", 413)
+            digest = sha256(raw).hexdigest()
+            existing = self.existing_file(db, project, digest)
+        if existing:
+            return self.duplicate(existing)
+        level = options([data.get("level", "full_text")], LEVELS)[0]
+        rights = required(data.get("rights"))
+        locator = required(data.get("locator") or name)
+        extractor, metadata, locations = extract(format_name, raw)
+        with r.transaction() as db:
+            r.access(db, project, actor, "contribute")
+            existing = self.existing_file(db, project, digest)
+            if existing:
+                return self.duplicate(existing)
+            source_ref = data.get("source")
+            if source_ref is None:
+                title = required(data.get("title") or str(metadata.get("title") or "").strip()[:500] or Path(name).stem)
+                source_ref = Bibliography(r).local_source(db, project, actor, title, data, metadata)
+            source = self.source(db, project, source_ref)
+            citation = r.get(db, "objects", project, source["id"], source["version"])
+            title = citation.get("bibliography", {}).get("title") or citation["text"]
+            original, extracted = self.repository.preserve(raw, locations)
+            text = self.extracted_text(locations)
+            return self.record_capture(db, project, actor, source, dict(
+                title=title, locator=locator, rights=rights, origin="local_file", level=level,
+                filename=name, format=format_name, size=len(raw), received_via=received_via,
+                extractor=extractor, original_sha256=original, extracted_sha256=extracted,
+                location_count=len(locations), extraction_status="extracted" if text else "unavailable",
+            ), sha256(text.encode("utf-8")).hexdigest())
+
+    @staticmethod
+    def extracted_text(locations):
+        return "\n\n".join(item["text"] for item in locations if item["text"])
+
+    def read(self, db, project, ident, version=None):
+        capture = self.r.get(db, "documents", project, ident, version)
+        if capture["origin"] != "local_file":
+            return capture
+        locations = self.repository.locations(capture["extracted_sha256"])
+        return dict(capture, text=self.extracted_text(locations), locations=locations)
+
+    def original(self, capture):
+        if capture["origin"] != "local_file":
+            raise Problem("Este documento carece de un original en el repositorio local.", 404)
+        return self.repository.read("originales", capture["original_sha256"], MAX_FILE_BYTES)
 
     def retrieve(self, project, actor, data):
         r = self.r
@@ -155,22 +243,30 @@ class Documents:
         version = data.get("version")
         if type(version) is not int or version < 1 or data.get("consulted") is not True:
             raise Problem("Confirme la consulta del documento y especifique su versión.")
-        document = r.get(db, "documents", project, required(data.get("document")), version)
+        document = self.read(db, project, required(data.get("document")), version)
         if document["origin"] == "simulation":
             raise Problem("Un documento simulado no acredita una consulta.")
         excerpt = required(data.get("excerpt"))
-        if normalize(excerpt) not in normalize(document["text"]):
+        if document["origin"] == "local_file":
+            section = next((part for part in document["locations"] if part["id"] == data.get("location")), None)
+            if section is None:
+                raise Problem("Seleccione una página o un localizador de esta versión.")
+            text, locator = section["text"], section["label"]
+        else:
+            section = None
+            text, locator = document["text"], required(data.get("locator"))
+        if normalize(excerpt) not in normalize(text):
             raise Problem("El pasaje no se encuentra en la versión del documento.")
         subjects = r.references(db, project, data.get("subjects", []))
         if any(ref["kind"] != "question" for ref in subjects):
             raise Problem("Vincule únicamente preguntas de investigación.")
-        locator = required(data.get("locator"))
         paraphrase = required(data["paraphrase"]) if data.get("paraphrase") else None
         fragment = r.object(db, project, actor, dict(
             kind="fragment", text=excerpt, refs=[document["source"], *subjects],
             classification=dict(level="research_record", natures=["documentary"])),
             documentary=dict(document=document["id"], version=document["version"], level=document["level"],
-                             locator=locator, paraphrase=paraphrase, consulted_by=actor))
+                             locator=locator, paraphrase=paraphrase, consulted_by=actor,
+                             **({"location": section["id"], "origin": document["origin"]} if section else {})))
         r.audit(db, project, actor, "document.passage_consulted", document=document["id"], fragment=fragment["id"],
                 level=document["level"])
         return fragment

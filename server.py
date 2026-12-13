@@ -2,15 +2,20 @@ import argparse
 import hmac
 import json
 import os
+import re
+from email import policy
+from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
+from uuid import NAMESPACE_URL, uuid5
 
 from evidence import Evidence
 from bibliography import Bibliography, fetch_catalog
 import calibration
 import complexity
 from documents import Documents, fetch_open_work
+from document_repository import DocumentRepository, MAX_FILE_BYTES
 from epistemic import observe, profile as epistemic_profile
 from experimental import EXPERIMENT, ExperimentalExecution
 from experimental_review import ExperimentalReview
@@ -27,21 +32,23 @@ ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
 
 
 def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fetch_catalog,
-                  document_fetch=fetch_open_work, experiment=None):
+                  document_fetch=fetch_open_work, experiment=None, data_dir=None):
     orchestrator = ResearchOrchestrator(research, adapter)
     evidence = Evidence(research)
     operations = Operations(research)
     adaptive = orchestrator.adaptive
     bibliography = Bibliography(research, catalog_fetch)
-    documents = Documents(research, document_fetch)
+    documents = Documents(research, document_fetch, data_dir=data_dir, shared_inbox=len(users) == 1)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
 
-        def send(self, status, content, kind="application/json"):
+        def send(self, status, content, kind="application/json", *, attachment=None):
             self.send_response(status)
-            self.send_header("Content-Type", kind + "; charset=utf-8")
+            self.send_header("Content-Type", kind if attachment else kind + "; charset=utf-8")
+            if attachment:
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(attachment, safe=""))
             self.send_header("Content-Length", str(len(content)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -76,11 +83,14 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
                                      for item in r.rows(db, "documents", project)]
                 data["review_queue"] = review_queue.inbox(r, db, project) if role in {"owner", "reviewer"} else []
                 return dict(project=r.get(db, "projects", project, project), catalog=list(CATALOG.values()),
-                            role=role, object_status=r.object_status(data["objects"], data["events"], data["links"]), **data)
+                            role=role, document_repository=True,
+                            object_status=r.object_status(data["objects"], data["events"], data["links"]), **data)
             if reading and len(tail) == 3 and tail[0] == "objects" and tail[2] == "lineage":
                 return operations.lineage(db, project, tail[1])
+            if reading and tail == ["documents", "inbox"]:
+                return documents.inbox(db, project, actor)
             if reading and len(tail) == 2 and tail[0] == "documents":
-                return r.get(db, "documents", project, tail[1])
+                return documents.read(db, project, tail[1], self.document_version())
             if reading and tail == ["review"]:
                 r.access(db, project, actor, "review")
                 return review_queue.inbox(r, db, project)
@@ -149,7 +159,23 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
                 if tail == ["configurations"]:
                     return complexity.configuration(r, db, project, actor, data)
                 if tail == ["objects"]:
-                    item = r.object(db, project, actor, data)
+                    source_id = None
+                    if "capture_request" in data:
+                        request = required(data["capture_request"])
+                        if (set(data) != {"kind", "text", "capture_request"} or data["kind"] != "source"
+                                or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", request)):
+                            raise Problem("La clave de captura solo se admite al registrar una fuente nueva.")
+                        source_id = uuid5(NAMESPACE_URL, json.dumps(["trazaclara.source", project, actor, request])).hex
+                        try:
+                            original = r.get(db, "objects", project, source_id, 1)
+                        except Problem as error:
+                            if error.status != 404:
+                                raise
+                        else:
+                            if original["kind"] != "source" or original["actor"] != actor or original["text"] != required(data["text"]):
+                                raise Problem("La clave de captura ya corresponde a otra fuente.", 409)
+                            return original
+                    item = r.object(db, project, actor, data, new_id=source_id)
                     orchestrator.on_object_registered(db, project, actor, item)
                     return item
                 if tail == ["events"]:
@@ -214,6 +240,44 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
                     return execution.authorize(db, project, actor, tail[0], data)
             raise Problem("Ruta experimental inexistente.", 404)
 
+        def document_version(self):
+            values = parse_qs(urlsplit(self.path).query, keep_blank_values=True).get("version")
+            if values is None:
+                return None
+            if len(values) != 1 or not re.fullmatch(r"[1-9][0-9]{0,8}", values[0]):
+                raise Problem("Versión documental inválida.")
+            return int(values[0])
+
+        def upload_document(self, project, actor):
+            with research.transaction(write=False) as db:
+                research.access(db, project, actor, "contribute")
+            if self.headers.get_content_type() != "multipart/form-data":
+                raise Problem("Envíe el archivo y sus metadatos mediante un formulario.", 415)
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= MAX_FILE_BYTES + 65536:
+                raise Problem("El archivo o sus metadatos exceden el tamaño permitido.", 413)
+            header = self.headers["Content-Type"]
+            if "\r" in header or "\n" in header:
+                raise Problem("Formulario documental inválido.")
+            message = BytesParser(policy=policy.default).parsebytes(
+                f"Content-Type: {header}\r\nMIME-Version: 1.0\r\n\r\n".encode("ascii") + self.rfile.read(size))
+            parts = {}
+            for part in message.iter_parts():
+                key = part.get_param("name", header="content-disposition")
+                if key not in {"file", "metadata"} or key in parts or part.is_multipart():
+                    raise Problem("Formulario documental inválido.")
+                parts[key] = part
+            if message.defects or set(parts) != {"file", "metadata"}:
+                raise Problem("El formulario requiere un archivo y sus metadatos.")
+            metadata = parts["metadata"].get_payload(decode=True)
+            if len(metadata) > 49152:
+                raise Problem("Los metadatos exceden el tamaño permitido.", 413)
+            data = json.loads(metadata)
+            if not isinstance(data, dict):
+                raise Problem("Se requieren metadatos documentales en formato JSON.")
+            entry = parts["file"]
+            return documents.import_file(project, actor, entry.get_filename(), entry.get_payload(decode=True), data)
+
         def handle_request(self):
             path = urlsplit(self.path).path
             if self.command == "GET" and path in ASSETS:
@@ -225,6 +289,20 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
                           if hmac.compare_digest(supplied, ("Bearer " + token).encode())), None)
             if actor is None:
                 raise Problem("Autenticación requerida.", 401)
+            parts = path.rstrip("/").split("/")
+            project_route = len(parts) >= 4 and parts[:3] == ["", "api", "projects"]
+            if project_route and self.command == "POST" and parts[4:] == ["documents", "import"]:
+                result = self.upload_document(parts[3], actor)
+                self.send(200, json.dumps(result, ensure_ascii=False).encode())
+                return
+            if (project_route and self.command == "GET" and len(parts) == 7
+                    and parts[4] == "documents" and parts[6] == "original"):
+                with research.transaction(write=False) as db:
+                    research.access(db, parts[3], actor)
+                    record = research.get(db, "documents", parts[3], parts[5], self.document_version())
+                content = documents.original(record)
+                self.send(200, content, "application/octet-stream", attachment=record["filename"])
+                return
             data = {}
             if self.command == "POST":
                 size = int(self.headers.get("Content-Length", "0"))
@@ -233,7 +311,6 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
                 data = json.loads(self.rfile.read(size))
                 if not isinstance(data, dict):
                     raise Problem("Se requiere un objeto JSON.")
-            parts = path.rstrip("/").split("/")
             if (self.command == "POST" and len(parts) == 7 and parts[:3] == ["", "api", "projects"]
                     and parts[4] == "tasks" and parts[6] == "run"):
                 result = orchestrator.run(parts[3], actor, parts[5], data.get("propose") is True)
@@ -248,6 +325,8 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
             elif (self.command == "POST" and len(parts) == 6 and parts[:3] == ["", "api", "projects"]
                   and parts[4:] == ["documents", "retrieve"]):
                 result = documents.retrieve(parts[3], actor, data)
+            elif project_route and self.command == "POST" and parts[4:] == ["documents", "import-inbox"]:
+                result = documents.import_inbox(parts[3], actor, data)
             else:
                 with research.transaction(write=self.command == "POST") as db:
                     result = self.route(db, actor, parts, data)
@@ -320,7 +399,12 @@ def main():
         load_vee001(research, next(iter(users)))
     elif args.seed:
         seed(research, next(iter(users)))
-    with create_server(research, users, args.port, adapter=adapter, experiment=experiment) as server:
+    data_dir = Path(os.getenv("TRAZACLARA_DATA_DIR") or ROOT / "data")
+    try:
+        DocumentRepository(data_dir).prepare()
+    except (OSError, Problem):
+        parser.error("No se pudo preparar la carpeta de entrada. Revise TRAZACLARA_DATA_DIR.")
+    with create_server(research, users, args.port, adapter=adapter, experiment=experiment, data_dir=data_dir) as server:
         print(f"TrazaClara Research · http://127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()
 

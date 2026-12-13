@@ -1,4 +1,13 @@
 __pycache__/
 *.sqlite3
 *.sqlite3-*
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
 .env
+/data/
+**/biblioteca/00_entrada/
+**/biblioteca/originales/
+**/biblioteca/textos/
+/.venv/

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { Activity, ArrowRight, BookOpen, CircleDot, Cpu, FlaskConical, GitBranch, ScanEye, ShieldCheck, Telescope } from 'lucide-react';
 import type { Experiment, ProjectData, Ref, Run, Task } from './api';
 import { ActivityList, Badge, Empty, ErrorNotice, FocusList, Panel, RefButton, calibrationRun, calibrationTask,
@@ -100,32 +101,46 @@ export function CalibrationCard({ data, task, onInspect, expanded = false }: { d
   </div>;
 }
 
+function AnalysisNotes({ title, items }: { title: string; items?: string[] }) {
+  return !!items?.length && <details open><summary>{title}</summary>
+    <ul className="details-body">{items.map((text, i) => <li key={i}>{text}</li>)}</ul></details>;
+}
+
 export function AnalyticalOutput({ run, data, onInspect }: { run: Run; data: ProjectData; onInspect: Inspect }) {
   const outcome = run.outcome;
   return <div className="analytical-output">
     <h3>Resultado de la operación</h3>
+    <Badge value={runOrigin(run)} />
     {outcome?.state && <Badge value={outcome.state} />}
     {outcome?.justification && <p className="reading">{outcome.justification}</p>}
     {outcome?.consequences && <p>{outcome.consequences}</p>}
+    <AnalysisNotes title="Limitaciones del resultado" items={outcome?.limitations} />
     {!!run.proposed_objects?.length && <details><summary>Objetos propuestos ({run.proposed_objects.length})</summary>
       <div className="details-body">{run.proposed_objects.map((item, index) => <section key={index}>
-        <h4>{label(item.kind)}</h4><p className="reading">{item.text}</p><ObjectReferences data={data} refs={item.refs} onInspect={onInspect} />
+        <h4>{label(item.kind)}</h4><p className="reading">{item.text}</p>
+        <AnalysisNotes title="Limitaciones de este objeto" items={item.limitations} />
+        <ObjectReferences data={data} refs={item.refs} onInspect={onInspect} />
       </section>)}</div></details>}
     {!!run.proposed_knowledge_events?.length && <div className="proposals">{run.proposed_knowledge_events.map((item, index) => <section key={index}>
-      <span className="eyebrow">Propuesta analítica {item.types?.join(' · ')}</span>
+      <span className="eyebrow">Sugerencia de la salida {item.types?.join(' · ')}</span>
       <h4>{item.title}</h4><p className="reading">{item.argument ?? item.transformation}</p>
       {item.transformation && item.argument && <p>{item.transformation}</p>}
+      <AnalysisNotes title="Limitaciones de esta sugerencia" items={item.limitations} />
       <ObjectReferences data={data} refs={item.refs} onInspect={onInspect} />
     </section>)}</div>}
-    {[['Alternativas', run.alternatives], ['Incertidumbres', run.uncertainties], ['Limitaciones', run.limitations ?? outcome?.limitations]].map(([heading, items]) =>
+    <AnalysisNotes title="Limitaciones generales" items={run.limitations} />
+    <AnalysisNotes title="Acciones sugeridas por la operación" items={run.recommended_next_actions} />
+    {[['Alternativas', run.alternatives], ['Incertidumbres', run.uncertainties]].map(([heading, items]) =>
       Array.isArray(items) && items.length > 0 && <details key={String(heading)}><summary>{heading}</summary>
         <ul className="details-body">{items.map((text, i) => <li key={i}>{text}</li>)}</ul></details>)}
     <ObjectReferences data={data} refs={run.source_refs ?? outcome?.refs} onInspect={onInspect} />
   </div>;
 }
 
-export function Dashboard({ data, experiment, onInspect, navigate }: { data: ProjectData; experiment: Resource<Experiment>;
-  onInspect: Inspect; navigate: (page: string) => void }) {
+export function Dashboard({ data, experiment, onInspect, navigate, questionAction }: {
+  data: ProjectData; experiment: Resource<Experiment>; onInspect: Inspect; navigate: (page: string) => void;
+  questionAction?: ReactNode;
+}) {
   const charter = latest(data.charters).at(-1);
   const question = (charter?.questions ?? []).map(ref => resolve(data, ref)).find(Boolean)
     ?? latest(data.objects).find(item => item.kind === 'question');
@@ -142,7 +157,10 @@ export function Dashboard({ data, experiment, onInspect, navigate }: { data: Pro
     <section className="question-card"><div className="question-head"><span><BookOpen size={17} aria-hidden="true" /> Pregunta de investigación</span>
       {question && <span className="version-tag">v{question.version}</span>}</div>
       <h2>{question?.text ?? 'Aún no hay una pregunta registrada'}</h2>
-      {question && <button className="question-link" onClick={() => onInspect(question)}>Examinar pregunta <ArrowRight size={16} aria-hidden="true" /></button>}
+      {(questionAction || question) && <div className="question-actions">
+        {questionAction}
+        {question && <button className="question-link" onClick={() => onInspect(question)}>Examinar pregunta <ArrowRight size={16} aria-hidden="true" /></button>}
+      </div>}
     </section>
     <section className="stats" aria-label="Indicadores del proyecto">
       <div className="stat"><span className="stat-icon"><Cpu size={18} aria-hidden="true" /></span><div><small>Inferencias externas</small><strong>{runCount}</strong></div></div>
@@ -168,15 +186,19 @@ export function Dashboard({ data, experiment, onInspect, navigate }: { data: Pro
   </div>;
 }
 
-export function RecordsView({ page, data, onInspect }: { page: string; data: ProjectData; onInspect: Inspect }) {
+export function RecordsView({ page, data, onInspect, action }: {
+  page: string; data: ProjectData; onInspect: Inspect; action?: ReactNode;
+}) {
   const [query, setQuery] = useState('');
+  const search = query.toLocaleLowerCase('es').trim();
   const filter = page === 'cuaderno' ? ['reflection', 'memo', 'observation', 'question'] : page === 'biblioteca'
     ? ['source', 'fragment'] : ['question', 'concept', 'hypothesis', 'claim', 'line', 'controversy'];
   const rows = chronological(latest(data.objects)).filter(item => filter.includes(item.kind)
-    && `${item.text} ${label(item.kind)} ${item.bibliography?.title ?? ''}`.toLocaleLowerCase('es').includes(query.toLocaleLowerCase('es').trim()));
-  return <Panel title={page === 'biblioteca' ? 'Fuentes y pasajes' : page === 'cuaderno' ? 'Notas y preguntas' : 'Objetos y relaciones'}>
+    && `${item.text} ${label(item.kind)} ${item.bibliography?.title ?? ''}`.toLocaleLowerCase('es').includes(search));
+  return <Panel title={page === 'biblioteca' ? 'Fuentes y pasajes' : page === 'cuaderno' ? 'Notas y preguntas' : 'Objetos y relaciones'} action={action}>
     <label className="filter-field">Filtrar objetos<input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar por texto o tipo" /></label>
-    <FocusList rows={rows} onInspect={onInspect} />
+    {search && !rows.length ? <Empty title="Sin coincidencias">Prueba con otro término de búsqueda.</Empty>
+      : <FocusList rows={rows} onInspect={onInspect} />}
   </Panel>;
 }
 
@@ -205,6 +227,7 @@ export function Orchestrator({ data, onInspect }: { data: ProjectData; onInspect
   const cal = calibrationTask(data);
   const cycles = chronological(latest(data.cycles));
   const runs = chronological(latest(data.runs));
+  const tasks = chronological(latest(data.tasks));
   return <div className="workspace-flow">
     <Panel title="Planes y ciclos">{cycles.length ? cycles.map(item => <details className="view-detail" key={item.id} open={item === cycles[0] || undefined}>
       <summary>{item.purpose ?? 'Ciclo adaptativo'} <Badge value={item.state} /></summary><div className="details-body">
@@ -216,6 +239,9 @@ export function Orchestrator({ data, onInspect }: { data: ProjectData; onInspect
         </li>)}</ul>}</div></details>) : <Empty title="Sin ciclos registrados" />}</Panel>
     <Panel title="Calibración cognitiva">{cal ? <CalibrationCard data={data} task={cal} onInspect={onInspect} expanded /> :
       <Empty title="Sin inferencia de calibración registrada">La vista usa el recibo conservado en el proyecto.</Empty>}</Panel>
+    <Panel title="Tareas registradas">{tasks.length ? <ul className="record-list">{tasks.map(task =>
+      <li className="record-row" key={task.id}><span className="record-copy"><strong>{label(task.agent)}</strong>
+        <small>Tarea · v{task.version}</small></span><Badge value={task.state} /></li>)}</ul> : <Empty title="Sin tareas registradas" />}</Panel>
     <Panel title="Ejecuciones registradas">{runs.length ? runs.map(run => <details className="view-detail" key={run.id}>
       <summary>{run.operation ?? run.agent_id ?? 'Ejecución'} <Badge value={runOrigin(run)} /></summary><div className="details-body">
         <p>{date(run.date, true)}{run.model ? ` · ${run.model}` : ''}</p><AnalyticalOutput run={run} data={data} onInspect={onInspect} /></div>

@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -50,6 +51,28 @@ class Bibliography:
         self.r = research
         self.fetch = fetch
         self.mode = "real" if fetch is fetch_catalog else "simulation"
+
+    def local_source(self, db, project, actor, title, data, embedded):
+        """Register an unverified citation from local, human-selected material."""
+        entered = required(data["authors"]) if data.get("authors") else ""
+        authors = [author.strip() for author in entered.splitlines() if author.strip()]
+        if not authors and embedded.get("author"):
+            authors = [str(embedded["author"]).strip()[:500]]
+        year = data.get("year")
+        if year and (not isinstance(year, str) or not re.fullmatch(r"[0-9]{4}", year) or year == "0000"):
+            raise Problem("Indique el año bibliográfico con cuatro dígitos.")
+        doi = data.get("doi")
+        if doi:
+            doi = required(doi).casefold().removeprefix("https://doi.org/").removeprefix("doi:").strip()
+            if not re.fullmatch(r"10\.\d{4,9}/\S+", doi):
+                raise Problem("El DOI indicado no tiene un formato válido.")
+        return self.r.object(db, project, actor, dict(
+            kind="source", text=title,
+            limitations=["Ficha local. Verificación bibliográfica y uso epistemológico pendientes."],
+            classification=dict(natures=["bibliographic"]),
+            bibliography=dict(title=title, authors=authors, year=int(year) if year else None,
+                              doi=doi or None, catalog="local", mode="local", access_level="metadata")),
+            catalog_metadata=True)
 
     def search(self, project, actor, data):
         r = self.r

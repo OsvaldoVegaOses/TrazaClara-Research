@@ -1,12 +1,13 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, PanelRight, ScanEye, X } from 'lucide-react';
-import { projectPath } from './api';
-import type { Document, Lineage, ProjectData, Ref } from './api';
+import { documentPath, projectPath } from './api';
+import type { Document, Lineage, ProjectData, Ref, ResearchObject } from './api';
 import { Badge, Empty, ErrorNotice, ProvenanceLegend, RefButton, calibrationTask, date, label, latest, refKey, resolve } from './ui';
 import { CalibrationCard, ExperimentCard } from './views';
 import type { Experiment } from './api';
 import type { Inspect, Resource } from './views';
 import { useResource } from './useResource';
+import { PassageFollowUp } from './LibraryForms';
 
 function safeLink(value?: string) {
   try {
@@ -17,22 +18,36 @@ function safeLink(value?: string) {
   } catch { return undefined; }
 }
 
-export function Inspector({ data, token, selection, onInspect, close, revision, experiment, navigate }: {
+export function Inspector({ data, token, selection, onInspect, close, revision, experiment, navigate, refresh, editQuestion }: {
   data: ProjectData; token: string; selection?: Ref; onInspect: Inspect; close: () => void;
-  revision: number; experiment: Resource<Experiment>; navigate: (page: string) => void;
+  revision: number; experiment: Resource<Experiment>; navigate: (page: string) => void; refresh: () => void;
+  editQuestion: (question: ResearchObject) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { if (selection) heading.current?.focus(); }, [selection]);
+  const [followUp, setFollowUp] = useState<'interpretation' | 'operation'>();
+  const [saved, setSaved] = useState('');
+  useEffect(() => {
+    setFollowUp(undefined);
+    setSaved('');
+    if (selection) heading.current?.focus();
+  }, [selection]);
   const lineage = useResource<Lineage>(token, selection ? projectPath(data.project.id, 'objects', selection.id, 'lineage') : undefined, revision);
   const row = selection ? resolve(data, selection) ?? lineage.data?.objects.find(item => refKey(item) === refKey(selection)) : undefined;
   const status = row ? data.object_status.find(item => refKey(item) === refKey(row)) : undefined;
   const version = row?.documentary;
-  const document = useResource<Document>(token, version ? projectPath(data.project.id, 'documents', version.document) : undefined, revision);
-  const matching = document.data?.version === version?.version ? document.data : undefined;
+  const document = useResource<Document>(token, version ? documentPath(data.project.id, version.document, version.version) : undefined, revision);
+  const matching = document.data && document.data.id === version?.document && document.data.version === version?.version
+    ? document.data : undefined;
+  const consultedText = version?.location
+    ? matching?.locations?.find(item => item.id === version.location)?.text : matching?.text;
+  const operations = row?.documentary ? latest(data.operations).filter(item =>
+    item.inputs?.some(input => refKey(input) === refKey(row))) : [];
+  const canContribute = data.role === 'owner' || data.role === 'researcher';
   const cal = calibrationTask(data);
   const cycles = latest(data.cycles);
   const currentCase = data.review_queue.find(item => item.kind === 'cycle' && !cycles.find(cycle => cycle.id === item.id)?.history?.at(-1)?.assessment);
   const versions = row ? data.objects.filter(item => item.id === row.id).sort((a, b) => b.version - a.version) : [];
+  const interpretation = row?.kind === 'memo' && row.classification?.level === 'analytical_interpretation';
   const links = row ? latest(data.links.filter(item => [item.left, item.right].some(ref => refKey(ref) === refKey(row)))) : [];
   const originalUrl = safeLink(matching?.url ?? row?.bibliography?.url);
   const knowledge = status?.event ? latest(data.events).find(item => item.id === status.event) : undefined;
@@ -56,10 +71,14 @@ export function Inspector({ data, token, selection, onInspect, close, revision, 
         Referencia {selection.id} · v{selection.version}</Empty> : <>
         <section className="context-card inspected-object"><div className="badges"><Badge value={status?.status ?? row.state} />
           {status?.contested && <Badge value="proposed">Controvertido</Badge>}</div>
-          <span className="eyebrow">{label(row.kind)} · v{row.version}</span>
+          <span className="eyebrow">{interpretation ? 'Interpretación del investigador' : label(row.kind)} · v{row.version}</span>
           <p className="reading object-text">{row.text}</p><small>{date(row.date)}{row.actor ? ` · ${row.actor}` : ''}</small>
           {versions.length > 1 && <label>Versión del objeto<select value={row.version} onChange={e => onInspect({ id: row.id, version: Number(e.target.value) })}>
             {versions.map(item => <option key={item.version} value={item.version}>Versión {item.version}{item === versions[0] ? ' · más reciente' : ''}</option>)}</select></label>}
+          {canContribute && row.kind === 'question' && (versions[0]?.version === row.version && !row.knowledge_event
+            ? <button className="button" type="button" aria-haspopup="dialog" onClick={() => editQuestion(row)}>Revisar pregunta</button>
+            : versions[0] && versions[0].version > row.version && <button className="button" type="button"
+              onClick={() => onInspect(versions[0])}>Abrir la pregunta vigente</button>)}
           <details><summary>Identificador</summary><p className="details-body"><code>{row.id}</code></p></details>
         </section>
         <section className="context-card"><h3>{row.kind === 'fragment' || row.kind === 'source' ? 'Procedencia documental' : 'Procedencia'}</h3>
@@ -72,9 +91,28 @@ export function Inspector({ data, token, selection, onInspect, close, revision, 
             {version.consulted_by && <div><dt>Consulta registrada</dt><dd>{version.consulted_by}</dd></div>}</dl>}
           {version?.paraphrase && <div className="separate"><h4>Paráfrasis registrada</h4><p>{version.paraphrase}</p></div>}
           {document.error && <ErrorNotice>{document.error}</ErrorNotice>}
-          {!!document.data && !matching && <p className="muted">El servidor entrega otra versión del documento. El localizador del pasaje sigue disponible.</p>}
+          {!!document.data && !matching && <ErrorNotice>La API devolvió otro documento o versión. Se conserva el localizador del pasaje.</ErrorNotice>}
+          {matching && <dl className="facts">
+            <div><dt>Documento</dt><dd>{matching.title ?? matching.locator} · v{matching.version}</dd></div>
+            {(matching.rights || matching.license) && <div><dt>Condiciones de uso</dt><dd>{matching.rights ?? matching.license}</dd></div>}
+          </dl>}
           {originalUrl && <a className="text-button" href={originalUrl} target="_blank" rel="noreferrer">Abrir publicación <ArrowRight aria-hidden="true" size={15} /></a>}
-          {matching?.text && <details><summary>Texto capturado · v{matching.version}</summary><p className="details-body captured-text">{matching.text}</p></details>}
+          {matching && consultedText && <details><summary>Texto capturado · v{matching.version}</summary>
+            <p className="details-body captured-text">{consultedText}</p></details>}
+          {version && canContribute && <div className="library-actions separate">
+            <button className="button" type="button" aria-haspopup="dialog" onClick={() => setFollowUp('interpretation')}>Registrar interpretación</button>
+            <button className="button" type="button" aria-haspopup="dialog" onClick={() => setFollowUp('operation')}>Proponer OP08</button>
+          </div>}
+          {saved && <p className="success" role="status">{saved}</p>}
+          {!!operations.length && <div className="separate"><h4>Operaciones que citan este pasaje</h4><ul className="plain-list">
+            {operations.map(item => <li key={refKey(item)}>{item.definition} · {item.objective} · v{item.version} <Badge value={item.state} /></li>)}
+          </ul></div>}
+          {followUp && version && canContribute && <PassageFollowUp token={token} project={data.project.id} passage={row}
+            operation={followUp === 'operation'} onDismiss={() => setFollowUp(undefined)} onSaved={() => {
+              setSaved(followUp === 'operation' ? 'Operación propuesta.' : 'Interpretación registrada en el Cuaderno.');
+              setFollowUp(undefined);
+              refresh();
+            }} />}
           {knowledge && <div className="separate"><h4>KnowledgeEvent relacionado</h4><p>{knowledge.title} · v{knowledge.version}</p>
             <Badge value={knowledge.state} />{decision && <p>{decision.reason}</p>}</div>}
         </section>

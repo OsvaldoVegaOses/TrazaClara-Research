@@ -5,6 +5,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -31,12 +32,15 @@ class HTTPFixture:
         documents = getattr(self, "document_fetch", None)
         if documents:
             options["document_fetch"] = documents
-        self.server = create_server(self.research, USERS, 0, adapter=self.adapter, **options)
-        self.thread = threading.Thread(target=self.server.serve_forever)
-        self.thread.start()
+        self.start(**options)
         self.addCleanup(self.stop)
         self.project = self.api("/api/projects", {"title": "Proyecto de prueba"})["id"]
         self.base = "/api/projects/" + self.project
+
+    def start(self, **options):
+        self.server = create_server(self.research, USERS, 0, adapter=self.adapter, **options)
+        self.thread = threading.Thread(target=self.server.serve_forever)
+        self.thread.start()
 
     def stop(self):
         self.server.shutdown()
@@ -46,7 +50,8 @@ class HTTPFixture:
     def request(self, path, data=None, actor="investigadora"):
         url = f"http://127.0.0.1:{self.server.server_port}" + path
         body = json.dumps(data).encode() if data is not None else None
-        return urlopen(Request(url, body, {"Authorization": "Bearer " + USERS[actor]}), timeout=5)
+        headers = {"Authorization": "Bearer " + USERS[actor]} if actor is not None else {}
+        return urlopen(Request(url, body, headers), timeout=5)
 
     def api(self, path, data=None, actor="investigadora"):
         with self.request(path, data, actor) as response:
@@ -66,6 +71,108 @@ class HTTPFixture:
 
 
 class Flow(HTTPFixture, unittest.TestCase):
+    def test_manual_document_captures_new_source_in_same_transaction(self):
+        path = self.base + "/documents/manual"
+        request = dict(source_title="Informe de prueba", level="full_text", text="Contenido de prueba.",
+                       locator="Sección 1", rights="Material propio.")
+        original_audit = self.research.audit
+
+        def audit(db, project, actor, kind, **details):
+            if kind == "document.captured":
+                self.assertEqual(len(self.research.rows(db, "objects", project)), 1)
+                self.assertEqual(len(self.research.rows(db, "documents", project)), 1)
+                raise Problem("Fallo de registro en la prueba.", 503)
+            return original_audit(db, project, actor, kind, **details)
+
+        with patch.object(self.research, "audit", side_effect=audit):
+            with self.assertRaises(HTTPError) as error:
+                self.api(path, request)
+            self.assertEqual(error.exception.code, 503)
+        before = self.api(self.base)
+        self.assertEqual((before["objects"], before["documents"]), ([], []))
+        self.assertEqual([row["kind"] for row in before["activity"]], ["project.created"])
+
+        captured = self.api(path, request)
+        after = self.api(self.base)
+        source = after["objects"][0]
+        self.assertEqual((source["text"], source["provenance"]), ("Informe de prueba", "external_pending"))
+        self.assertEqual((captured["source"]["id"], captured["source"]["version"]), (source["id"], 1))
+        self.assertEqual(captured["origin"], "human_import")
+        self.assertNotIn("text", after["documents"][0])
+        self.assertEqual(self.api(self.base + "/documents/" + captured["id"])["text"], request["text"])
+        existing = dict(request, source={"id": source["id"], "version": 1})
+        with self.assertRaises(HTTPError) as error:
+            self.api(path, existing)
+        self.assertEqual(error.exception.code, 400)
+        del existing["source_title"]
+        self.assertEqual(self.api(path, existing), captured)
+        self.assertEqual(len(self.api(self.base)["objects"]), 1)
+
+    def test_create_project_authentication_isolation_and_restart(self):
+        collection = "/api/projects"
+        self.assertEqual(self.api(collection, actor="externo"), [])
+        request = {"title": " Territorio y expectativas ", "subtitle": " Agenda de trabajo "}
+        for data in (None, request):
+            with self.subTest(method="GET" if data is None else "POST"):
+                with self.assertRaises(HTTPError) as error:
+                    self.api(collection, data, actor=None)
+                self.assertEqual(error.exception.code, 401)
+        for name in ("", "  "):
+            with self.assertRaises(HTTPError) as error:
+                self.api(collection, {"title": name}, actor="externo")
+            self.assertEqual(error.exception.code, 400)
+        self.assertEqual(self.api(collection, actor="externo"), [])
+        original = self.api(self.base)
+        with self.request(collection, request, actor="externo") as response:
+            self.assertEqual(response.status, 200)
+            created = json.load(response)
+        self.assertEqual((created["title"], created["subtitle"], created["actor"], created["version"]),
+                         ("Territorio y expectativas", "Agenda de trabajo", "externo", 1))
+        detail = f"{collection}/{created['id']}"
+
+        def verify():
+            self.assertEqual(self.api(collection, actor="externo"), [created])
+            result = self.api(detail, actor="externo")
+            self.assertEqual(result["project"], created)
+            self.assertEqual(result["role"], "owner")
+            self.assertEqual(result["objects"], [])
+            self.assertEqual([(row["kind"], row["actor"]) for row in result["activity"]],
+                             [("project.created", "externo")])
+            self.assertEqual(self.api(collection), [original["project"]])
+            self.assertEqual(self.api(self.base), original)
+            for actor, path in (("externo", self.base), ("investigadora", detail)):
+                with self.assertRaises(HTTPError) as error:
+                    self.api(path, actor=actor)
+                self.assertEqual(error.exception.code, 404)
+
+        verify()
+        self.stop()
+        self.research = Research(self.path)
+        self.start()
+        verify()
+
+    def test_create_project_rolls_back_project_and_owner_together(self):
+        inserted = []
+
+        def fail_audit(db, project, actor, kind):
+            inserted.append(project)
+            self.assertEqual(kind, "project.created")
+            self.assertEqual(self.research.get(db, "projects", project, project)["actor"], actor)
+            self.assertEqual(self.research.access(db, project, actor), "owner")
+            raise Problem("Fallo de auditoría en la prueba.", 503)
+
+        with patch.object(self.research, "audit", side_effect=fail_audit):
+            with self.assertRaises(HTTPError) as error:
+                self.api("/api/projects", {"title": "Creación interrumpida"}, actor="externo")
+            self.assertEqual(error.exception.code, 503)
+
+        self.assertEqual(len(inserted), 1)
+        self.assertEqual(self.api("/api/projects", actor="externo"), [])
+        with self.research.transaction(write=False) as db:
+            self.assertEqual(self.research.rows(db, "projects", inserted[0]), [])
+            self.assertIsNone(db.execute("SELECT role FROM members WHERE project=?", inserted).fetchone())
+            self.assertEqual(self.research.rows(db, "activity", inserted[0]), [])
+
     def test_public_bibliographic_pilot_idempotent_and_pending(self):
         event = load_vee001(self.research, "investigadora")
         self.assertEqual(event, load_vee001(self.research, "investigadora"))
@@ -178,9 +285,7 @@ class Flow(HTTPFixture, unittest.TestCase):
         self.assertEqual(error.exception.code, 404)
         self.stop()
         self.research = Research(self.path)
-        self.server = create_server(self.research, USERS, 0)
-        self.thread = threading.Thread(target=self.server.serve_forever)
-        self.thread.start()
+        self.start()
         self.assertEqual(self.api(self.base)["events"][-1], incorporated)
 
     def test_source_contradiction_and_versioned_incorporation(self):

@@ -12,7 +12,8 @@ async function main() {
   const dir = await mkdtemp(join(tmpdir(), "trazaclara-browser-"));
   const token = randomBytes(32).toString("hex");
   const server = spawn(process.env.TRAZACLARA_PYTHON || "python", ["-B","server.py","--port","0","--seed-vee"], {
-    env: {...process.env, TRAZACLARA_TOKEN:token, TRAZACLARA_USERS:"{}", TRAZACLARA_DB:join(dir,"test.sqlite3")},
+    env: {...process.env, TRAZACLARA_TOKEN:token, TRAZACLARA_USERS:"{}", TRAZACLARA_DB:join(dir,"test.sqlite3"),
+      TRAZACLARA_DATA_DIR:join(dir,"data")},
     stdio:["ignore","pipe","inherit"]
   });
   let browser;

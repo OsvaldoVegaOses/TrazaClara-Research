@@ -19,6 +19,7 @@ const labels: Record<string, string> = {
   review: 'Abrir revisión', accept: 'Incorporar conocimiento', reject: 'Rechazar propuesta', reformulate: 'Solicitar reformulación',
   external_verified: 'Fuente externa verificada', external_pending: 'Fuente externa por verificar', internal: 'Registro interno',
   full_text: 'Texto completo', abstract: 'Resumen', simulation: 'Simulación', deterministic: 'Procesamiento determinista',
+  human_import: 'Captura manual', pubmed_central: 'PubMed Central', local_file: 'Archivo local',
   transport_test: 'Prueba de transporte', external_provider: 'Inferencia externa', local_preflight: 'Verificación local',
   indirect: 'Indirecta', direct: 'Directa', indeterminate: 'Indeterminada', human: 'Procedencia humana',
   bibliographic_pilot: 'Revisión bibliográfica', valid_cognitive_output: 'Salida cognitiva válida',
@@ -30,6 +31,8 @@ const labels: Record<string, string> = {
 };
 const activityLabels: Record<string, string> = {
   'project.created': 'Proyecto creado', 'evidence.updated': 'Evidencia actualizada',
+  'evidence.linked': 'Relación registrada', 'evidence.relationship_proposed': 'Relación propuesta',
+  'bibliography.pilot_loaded': 'Piloto bibliográfico registrado', 'bibliography.pilot_refined': 'Piloto bibliográfico ajustado',
   'triangulation.proposed': 'Triangulación propuesta', 'triangulation.completed': 'Contraste documentado',
   'adaptive_cycle.result_evaluated': 'Resultado evaluado', 'knowledge_event.reviewed': 'Revisión de conocimiento registrada',
   'knowledge_event.proposed': 'Avance epistemológico propuesto', 'source.registered': 'Fuente registrada',

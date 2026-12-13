@@ -1,9 +1,39 @@
 # Estado de desarrollo
 
+## Primera entrega operativa de investigación y revisión
+
+- React permite crear un proyecto, registrar pregunta, memo, fuente, documento y pasaje consultado, y volver desde la interpretación a la versión citada. Se verificaron el conflicto de versión, la recuperación de una captura tras perder la respuesta y el aislamiento entre proyectos.
+- La bandeja permite recuperar una evaluación y sus acciones, resolver una propuesta agrupada en un ciclo simulado y cerrar con motivo. Se probó también la revisión de una ejecución independiente sin eventos registrados.
+- Pasaron 72 pruebas Python, 19 Playwright con datos ficticios y una comprobación adicional de OP01 archivado en copia temporal, además de la compilación y la regresión de `web/`. La prueba de memoria y las decisiones científicas siguen pendientes. [Estado y demostraciones de la entrega](13_12/TrazaClara_Proxima_entrega.md).
+
 ## UX-001 · Escritorio integrado de investigación
 
 - `frontend/` conecta React, TypeScript y Vite a la API local y organiza nueve vistas. El escritorio reúne pregunta versionada, frontera, actividad, calibración y consulta de LRC-001-A. La revisión de operaciones y la decisión sobre KnowledgeEvents mantienen sus formularios y permisos propios.
 - La verificación local incluye compilación, cinco pruebas Chromium con una copia de C01, 63 pruebas Python y regresión de la interfaz de `web/`. Los cuerpos A y B, las bases del proyecto y el estado NO-GO se conservaron. [Arranque, API y limitaciones](UX-001_IMPLEMENTATION.md).
+- `start-trazaclara.ps1` inicia backend y frontend en consolas separadas y admite `--seed` mediante `-Seed`. El arranque integrado se comprobó en Windows: Vite y `/api/projects` autenticado respondieron HTTP 200; pasaron las 63 pruebas Python. Los agentes siguen siendo simulados.
+
+## UX-001.1 · Creación y gestión inicial de proyectos
+
+- Una identidad autenticada puede crear su primer proyecto desde el estado vacío. **Nuevo proyecto** sigue disponible en el selector lateral. React actualiza la lista y abre el Escritorio del proyecto creado dentro de la misma sesión.
+- `POST /api/projects` conserva la transacción existente para el proyecto, la membresía `owner` y el registro de actividad. Los roles se aplican por proyecto. La suite cubre el aislamiento entre identidades, el rollback conjunto y la persistencia tras reiniciar el servidor.
+- Verificación local del incremento. Pasaron la compilación, 65 pruebas Python, 11 pruebas Playwright en Chromium con una copia temporal de C01 y la regresión de `web/`. Los fallos de conexión y HTTP del formulario se inyectaron en Playwright. Se comprobaron las huellas de las bases locales y el entorno de prueba usó el adaptador simulado. [Flujo, API y pruebas](UX-001_IMPLEMENTATION.md#ux-0011--creación-y-gestión-inicial-de-proyectos).
+
+## Registro de preguntas en React
+
+- **Nueva pregunta** está disponible en el Escritorio y el Cuaderno para propietarios e investigadores. `POST /api/projects/{id}/objects` registra el objeto versionado con procedencia interna y el Cuaderno permite consultar las preguntas adicionales.
+- Pasaron la compilación, 65 pruebas Python, 13 pruebas Playwright en Chromium con copia temporal de C01 y la regresión de `web/`. El recorrido nuevo cubre la primera pregunta, una segunda desde el Cuaderno, cancelación por teclado, validación, reintento tras un HTTP 503 inyectado y permisos de investigador y revisor. Las pruebas de navegador usaron el adaptador simulado. [Registro de preguntas](UX-001_IMPLEMENTATION.md#registro-de-preguntas-de-investigación).
+
+## BIB-001 · Repositorio documental local
+
+- Se creó `data/biblioteca/00_entrada/` y se verificó su exclusión de Git. React importa PDF, DOCX y TXT desde un formulario o la entrada y permite descargar el original y consultar el texto por página o localizador. El almacenamiento por SHA-256 deduplica los bytes y conserva las referencias independientes de cada proyecto.
+- El recorrido verificó fichas pendientes de verificación, pasajes con consulta humana, vinculación a una pregunta e interpretación u OP08 con referencia al pasaje versionado. La importación hizo extracción local. En la prueba se mantuvieron vacíos los registros de inferencias y se comprobó la igualdad de las huellas de las cinco bases locales. [Almacenamiento, permisos y API](BIB-001.md).
+- Pasaron la compilación, 72 pruebas Python, 17 pruebas Playwright con una copia temporal de C01 y la regresión de `web/`. Se comprobó el localizador página y capítulo de un PDF con marcadores y la importación de un archivo cuyo nombre empieza con un espacio. Las pruebas usaron archivos sintéticos y un repositorio documental temporal. El backend de prueba operó en modo simulado.
+
+## Biblioteca y revisión de flujos React
+
+- Propietarios e investigadores pueden registrar documentos manualmente, consultar el texto y guardar pasajes confirmados con referencia a la versión. Los revisores consultan el material. La fuente nueva se guarda junto al documento en el backend actualizado. El frontend también puede obtener la referencia con la API anterior y reutilizarla si falla la captura.
+- El recorrido de Chromium cubrió el acceso, las nueve vistas y el caso de una Biblioteca vacía. Los filtros distinguen ahora un proyecto sin objetos de una búsqueda sin coincidencias. El mapa de navegación documenta las operaciones disponibles y las vistas que funcionan como consulta. [Biblioteca y mapa de navegación](UX-001_IMPLEMENTATION.md#biblioteca--documentos-y-pasajes).
+- Pasaron la compilación, 66 pruebas Python, 16 pruebas Playwright con copia temporal de C01 y la regresión de `web/`. Se verificaron la reversión de fuente y documento, el registro de pasajes, la compatibilidad de IDs y el control por rol. Los fallos HTTP de recuperación se inyectaron en Playwright y el entorno de prueba usó el adaptador simulado.
 
 ## VEE-002-C01 · Contraste y continuidad experimental
 
