@@ -139,10 +139,10 @@ class OpenAIResponses:
         for ref in refs[1:]:
             fragment = research.get(db, "objects", project, *keyed(ref))
             info = fragment.get("documentary")
-            if (ref["kind"] != "fragment" or ref["simulation"] or not info
+            if (ref["kind"] != "fragment" or ref["simulation"] or ref["provenance"] != "external_verified" or not info
                     or info["consulted_by"] != request["authorized_by"]
                     or not any(keyed(item) == keyed(refs[0]) for item in fragment["refs"])):
-                raise Problem("Confirme el pasaje y vincúlelo a la pregunta central antes de autorizar OP01.", 403)
+                raise Problem("Confirme el pasaje, la versión verificada de su fuente y la pregunta central antes de autorizar OP01.", 403)
             document = research.get(db, "documents", project, info["document"], info["version"])
             doi = doi_of(document)
             if not open_document(document) or doi in used_dois or normalize(fragment["text"]) not in normalize(document["text"]):

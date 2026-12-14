@@ -71,7 +71,7 @@ class Adaptive:
         questions = charter["questions"] if charter else []
         fragments = [row for row in objects if row["kind"] == "fragment"]
         verified = [row for row in fragments if row["provenance"] == "external_verified"]
-        checked_fragments = [row for row in verified if r.provenance(db, project, row) == "external_verified"]
+        checked_fragments = [row for row in fragments if r.provenance(db, project, row) == "external_verified"]
         controversies = [row for row in status if row["contested"] and row["status"] != "superseded"]
         pending = [row for row in events if row["state"] in {"proposed", "in_review"}]
         state = dict(charter=charter["version"] if charter else None, questions=questions,
@@ -79,7 +79,7 @@ class Adaptive:
                      pending=refs(pending), fragments=refs(fragments),
                      operations=refs(r.latest(db, "operations", project)),
                      epistemic_profiles=refs(r.latest(db, "epistemic", project)))
-        if len(verified) != len(checked_fragments):
+        if refs(verified) != refs(checked_fragments):
             state["verified_fragments"] = refs(checked_fragments)
         for previous in r.latest(db, "cycles", project):
             if previous["trigger"] == trigger and previous["snapshot"] == state:
@@ -98,7 +98,6 @@ class Adaptive:
             return ref["id"], ref["version"]
 
         supported = {key(ref) for fragment in fragments if fragment.get("documentary")
-                     and fragment["provenance"] == "external_verified"
                      and not fragment.get("simulation_in_foundation") for ref in fragment["refs"]}
         gaps = [question for question in questions if key(question) not in supported]
         central = next((question for question in gaps if key(question) == key(trigger)), None)
@@ -229,9 +228,8 @@ class Adaptive:
                           if item["operation"] == data.get("operation")), None)
         if not candidate or any(row["candidate"] == candidate for row in history):
             raise Problem("Seleccione una operación candidata pendiente.", 409)
-        inputs = candidate["inputs"]
-        if any(saved.get("provenance") == "external_verified" and current["provenance"] != "external_verified"
-               for saved, current in zip(inputs, r.references(db, project, inputs), strict=True)):
+        if any(ref["provenance"] != "external_verified" or ref["simulation"]
+               for ref in r.references(db, project, candidate["inputs"])):
             raise Problem("Vuelva a evaluar los pasajes con procedencia verificable.", 409)
         plan = cycle.get("plan")
         if not planning.fresh(r, db, project, plan):
@@ -298,7 +296,7 @@ class Adaptive:
             if any(r.get(db, "events", project, event)["state"] not in
                    {"incorporated", "rejected", "reformulation", "superseded"} for event in outcome["events"]):
                 raise Problem("Resuelva antes las propuestas epistemológicas pendientes.", 409)
-            if not outcome["events"] and not history[-1].get("assessment"):
+            if not history[-1].get("assessment"):
                 raise Problem("Evalúe el resultado antes de continuar o cerrar este ciclo.", 409)
         paused_from = None
         if action == "pause" and previous in {"awaiting_review", "awaiting_sources", "awaiting_analysis", "cognitive_queued"}:

@@ -1,5 +1,6 @@
 import json
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from io import BytesIO
 from urllib.error import HTTPError
@@ -10,6 +11,8 @@ from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from documents import Documents
+import planning
+from research import Research
 from test_flow import HTTPFixture, USERS
 
 
@@ -95,7 +98,8 @@ class Library(HTTPFixture, unittest.TestCase):
                 with self.assertRaises(HTTPError) as error:
                     self.api(base + "?version=2")
                 self.assertEqual(error.exception.code, 404)
-                duplicate = self.upload(self.base, f"duplicado.{name.rsplit('.', 1)[-1]}", raw)
+                duplicate = self.upload(self.base, f"duplicado.{name.rsplit('.', 1)[-1]}", raw,
+                                        {"rights": "Texto sintético.", "locator": name, "title": title})
                 self.assertEqual((duplicate["id"], duplicate["duplicate"]), (captured["id"], True))
         detail = self.api(self.base)
         self.assertEqual(len(detail["documents"]), 3)
@@ -270,6 +274,101 @@ class Library(HTTPFixture, unittest.TestCase):
         state = self.api(self.base)
         self.assertIn(historical_passage, state["objects"])
         self.assertEqual((state["runs"], state["events"]), ([], []))
+
+    def test_migrated_pmc_requires_the_exact_verified_source(self):
+        question = self.obj("question", "¿Qué consigna el registro?")
+        source = self.obj("source", "Edición ficticia de PMC1234")
+        self.api(self.base + "/charter", dict(purpose="Comparar registros", questions=[question],
+                 scope="Ensayo", epistemology="Interpretativa", methodology="Lectura", ethics="Ficticio",
+                 review="Humana", reason="Ensayo", policy=dict(level="AU1", catalogs=["crossref"])))
+        cycle = self.api(self.base + "/cycles", dict(trigger=question))
+        endpoint = self.base + f"/cycles/{cycle['id']}"
+        excerpt = "El registro consigna una renuncia."
+        capture = dict(origin="pubmed_central", level="full_text", text=excerpt, locator="PMC1234")
+        self.stop()
+        with self.research.transaction() as db:
+            r = self.research
+            refs = r.references(db, self.project, [source, question])
+            document = Documents(r).capture(db, self.project, "investigadora", refs[0], capture)
+            historic = r.put(db, "objects", self.project, "investigadora", dict(
+                refs=refs, kind="fragment", text=excerpt, state="original", provenance="external_verified",
+                documentary=dict(document=document["id"], version=1, level="full_text",
+                                 locator="Línea 1", consulted_by="investigadora")))
+            candidate = dict(operation="OP01", subject=refs[1],
+                             inputs=[dict(id=historic["id"], version=1, kind="fragment",
+                                          provenance="external_verified", simulation=False)],
+                             objective="Comparar", reason="Prueba de plan histórico")
+            charter = r.latest(db, "charters", self.project)[-1]
+            plan = planning.build(r, db, self.project, [candidate], charter["policy"])
+            old_plan = r.put(db, "cycles", self.project, "investigadora",
+                             dict(cycle, state="awaiting_analysis", analysis_candidates=[candidate], plan=plan),
+                             cycle["id"], cycle["version"] + 1)
+            db.execute("DROP TABLE creation_requests")
+            db.execute("PRAGMA user_version=6")
+        self.research = Research(self.path)
+        self.start()
+
+        def cite(record):
+            return self.api(self.base + "/documents/passage", dict(
+                document=record["id"], version=record["version"], locator="Línea 1", excerpt=excerpt,
+                subjects=[question], consulted=True))
+
+        with self.assertRaises(HTTPError) as held:
+            self.api(endpoint + "/prepare", dict(version=old_plan["version"], operation="OP01",
+                     mode="simulation", reason="Prueba de plan anterior"))
+        self.assertEqual(held.exception.code, 409)
+        with held.exception as response:
+            self.assertIn("procedencia verificable", json.load(response)["error"])
+        new_citation = cite(document)
+        verified = self.obj("source", source["text"], id=source["id"], version=1, verification="Edición comprobada.")
+        with self.research.transaction() as db:
+            ref = self.research.references(db, self.project, [verified])[0]
+            verified_document = Documents(self.research).capture(db, self.project, "investigadora", ref, capture)
+        fresh = self.api(self.base + "/cycles", dict(trigger=question))
+        self.assertEqual(fresh["selected"]["kind"], "bibliography")
+        assess = self.base + f"/cycles/{fresh['id']}/assess"
+        for passage in (historic, new_citation):
+            with self.assertRaises(HTTPError) as rejected:
+                self.api(assess, dict(version=fresh["version"], passages=[passage], purpose="Cotejo"))
+            self.assertEqual(rejected.exception.code, 400)
+        positive = cite(verified_document)
+        inspected = self.api(self.base + "/cycles", dict(trigger=question))
+        self.assertEqual(inspected["selected"]["kind"], "inspect")
+        assessed = self.api(assess, dict(version=fresh["version"], passages=[positive], purpose="Cotejo"))
+        self.assertIn("OP01", [item["operation"] for item in assessed["analysis_candidates"]])
+        snapshot = self.api(self.base)
+        historical_status = next(item for item in snapshot["documentary_status"] if item["id"] == historic["id"])
+        self.assertIn(historic, snapshot["objects"])
+        self.assertEqual((historical_status["provenance"], historical_status["source"]["version"]),
+                         ("external_pending", 1))
+        self.assertEqual((snapshot["runs"], snapshot["events"]), ([], []))
+
+    def test_import_deduplicates_bytes_and_preserves_distinct_captures(self):
+        raw = b"Un registro compartido."
+        details = dict(title="Ficha inicial", rights="Uso original", locator="Lugar A",
+                       level="full_text", text_origin="publication")
+        original = self.upload(self.base, "registro.txt", raw, details)
+        citation = self.api(self.base + "/documents/passage", dict(
+            document=original["id"], version=1, location="line-1", excerpt=raw.decode(), consulted=True))
+        changes = (dict(locator="Lugar B"), dict(rights="Solo uso interno"),
+                   dict(level="abstract"), dict(title="Segunda ficha"))
+        for change in changes:
+            with self.subTest(change=change):
+                form = dict(details, **change)
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    copies = list(pool.map(lambda _: self.upload(self.base, "registro.txt", raw, form), range(2)))
+                self.assertEqual(copies[0]["id"], copies[1]["id"])
+                self.assertNotEqual(copies[0]["id"], original["id"])
+                self.assertEqual(sum(bool(copy.get("duplicate")) for copy in copies), 1)
+                for field, value in change.items():
+                    self.assertEqual(copies[0][field], value)
+        detail = self.api(self.base)
+        self.assertEqual(len(detail["documents"]), 5)
+        self.assertEqual(len([item for item in detail["objects"] if item["kind"] == "source"]), 2)
+        originals = self.data_dir / "biblioteca" / "originales" / "sha256"
+        self.assertEqual(len(list(originals.glob("*/*"))), 1)
+        prior = self.api(self.base + f"/documents/{citation['documentary']['document']}?version=1")
+        self.assertEqual(prior["rights"], details["rights"])
 
     def test_manual_recapture_preserves_metadata_and_pinned_citation(self):
         source = self.obj("source", "Documento ficticio pendiente")

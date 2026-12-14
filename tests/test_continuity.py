@@ -120,7 +120,18 @@ class CE005(HTTPFixture, unittest.TestCase):
         self.assertEqual(error.exception.code, 409)
         self.api(self.base + f"/events/{proposal['id']}/review", dict(
             action="reject", version=proposal["version"], reason="Salida simulada de la prueba."), actor="externo")
-        reopened = self.api(url + "/decide", decision, actor="externo")
+        close = dict(decision, action="stop", reason="Cerrar la revisión.")
+        for action in (close, decision):
+            with self.assertRaises(HTTPError) as error:
+                self.api(url + "/decide", action, actor="externo")
+            self.assertEqual(error.exception.code, 409)
+        self.assertEqual(self.api(self.base)["cycles"][-1], state["cycles"][-1])
+        evaluated = self.api(url + "/evaluate", dict(version=close["version"], decision="reject_result",
+                             adequacy="limited", reasons="Evaluación independiente de la propuesta."), actor="externo")
+        closed = self.api(url + "/decide", dict(close, version=evaluated["version"]), actor="externo")
+        self.assertEqual(closed["state"], "stopped")
+        self.assertEqual(closed["history"], evaluated["history"])
+        reopened = self.api(url + "/decide", dict(decision, version=closed["version"]), actor="externo")
         self.assertEqual(reopened["history"][0]["outcome"]["events"], result["events"])
         with self.assertRaises(HTTPError) as error:
             self.api(url + "/prepare", dict(payload, version=reopened["version"], mode="simulation"))

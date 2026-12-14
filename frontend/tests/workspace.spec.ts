@@ -14,7 +14,7 @@ const observed = process.env.UX001_OBSERVATION_DB;
 const project = 'piloto-futuro-restringido';
 const credentials = Object.fromEntries(
   ['local', 'contributor', 'visitor', 'first', 'second', 'retry', 'refresh', 'isolated', 'questions', 'reviewer', 'library', 'library-compat', 'bib',
-    'delivery', 'review-owner', 'delivery-reviewer', 'delivery-reader', 'replay', 'recapture']
+    'delivery', 'review-owner', 'delivery-reviewer', 'delivery-reader', 'replay', 'recapture', 'pmc-history']
     .map(name => [name, randomBytes(32).toString('hex')]),
 );
 const python = process.env.TRAZACLARA_PYTHON || 'python';
@@ -40,6 +40,18 @@ with r.transaction() as db:
     r.object(db, aux['id'], 'local', dict(id=question['id'], version=1, kind='question', text='Pregunta revisada de prueba'))
     r.event(db, aux['id'], 'local', dict(title='Avance de prueba UX', types=['AV02'], kind='concept',
             transformation='Propuesta conceptual de prueba', argument='Fundamento de la prueba aislada', refs=[question]))
+    historical = r.project(db, 'pmc-history', 'Cita PMC histórica')
+    project_id = historical['id']
+    source = r.object(db, project_id, 'pmc-history', dict(kind='source', text='Ficha PMC de prueba'))
+    source_ref = r.references(db, project_id, [source])[0]
+    text = 'Pasaje PMC histórico de prueba.'
+    doc = r.put(db, 'documents', project_id, 'pmc-history', dict(
+        origin='pubmed_central', level='full_text', text=text, source=source_ref, locator='PMC1234'))
+    r.put(db, 'objects', project_id, 'pmc-history', dict(kind='fragment', text=text, state='original',
+        provenance='external_verified', refs=[source_ref], documentary=dict(document=doc['id'], version=1,
+        level='full_text', locator='Línea 1', consulted_by='pmc-history')))
+    r.object(db, project_id, 'pmc-history', dict(kind='source', text=source['text'], id=source['id'], version=1,
+        verification='Verificación posterior de la ficha.'))
     print(json.dumps(aux['id']))
 `;
 
@@ -228,6 +240,13 @@ for (const grouped of [false, true]) {
     await proposal.getByRole('button', { name: 'Registrar decisión del KnowledgeEvent' }).click();
     await expect(proposal.getByText('Delimitar el alcance.', { exact: true })).toBeVisible();
 
+    if (grouped) {
+      await expect(page.getByText('Las propuestas en reformulación seguirán abiertas en la bandeja de revisión después del cierre.')).toBeVisible();
+      await page.getByLabel('Motivo del cierre').fill('Cerrar la evaluación con la propuesta aún en reformulación.');
+      await page.getByRole('button', { name: 'Cerrar ciclo', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Ciclo cerrado', exact: true })).toBeVisible();
+    }
+
     await proposal.getByLabel('Argumento reformulado').fill('Argumento conservado en el borrador.');
     await proposal.getByLabel('Transformación reformulada').fill('Transformación delimitada.');
     await proposal.getByLabel('Motivo del reenvío').fill('Se restringió la atribución.');
@@ -253,7 +272,12 @@ for (const grouped of [false, true]) {
     await nav(page, 'Revisión epistemológica').click();
     await expect(proposal.getByRole('heading', { name: new RegExp(`v${version}$`) })).toBeVisible();
     await expect(proposal.getByText('Se restringió la atribución.', { exact: true })).toBeVisible();
-    if (grouped) await expect(page.getByText('Evaluación previa de la operación.', { exact: true })).toBeVisible();
+    if (grouped) {
+      const snapshot = await projectSnapshot(page, base, reviewer);
+      expect(snapshot.review_queue).toEqual([expect.objectContaining({ kind: 'event', state: 'proposed' })]);
+      await page.getByRole('button', { name: /^Ciclo cerrado/ }).click();
+      await expect(page.getByText('Evaluación previa de la operación.', { exact: true })).toBeVisible();
+    }
   });
 }
 
@@ -1023,6 +1047,17 @@ test('Biblioteca conserva la referencia de la fuente al reintentar la captura', 
   ]);
 });
 
+test('el inspector aplica la verificación de la fuente citada en un pasaje PMC histórico', async ({ page }) => {
+  await login(page, 'pmc-history');
+  await nav(page, 'Biblioteca').click();
+  await page.getByRole('button', { name: /^Pasaje PMC histórico de prueba/ }).click();
+  const inspector = page.getByRole('complementary', { name: 'Inspector y contexto' });
+  await expect(inspector.getByText('Fuente externa por verificar', { exact: true })).toBeVisible();
+  await expect(inspector.getByText('Pendiente de verificación · v1', { exact: true })).toBeVisible();
+  await expect(inspector.getByText('Texto o resumen publicado', { exact: true })).toBeVisible();
+  await expect(inspector.getByText(/Procedencia inscrita en esta versión histórica/)).toContainText('Fuente externa verificada');
+});
+
 test('BIB-001 importa, lee y vincula un original desde el navegador y la carpeta de entrada', async ({ page }, testInfo) => {
   const headers = headersFor('bib');
   const created = await page.request.post(`${url}/api/projects`, { headers, data: { title: 'BIB-001 · Proyecto' } });
@@ -1107,6 +1142,25 @@ test('BIB-001 importa, lee y vincula un original desde el navegador y la carpeta
   expect(after.documents).toHaveLength(2);
   expect(after.documents[1].received_via).toBe('inbox');
   expect(after.documents[1].filename).toBe(inboxFilename);
+  for (const message of ['Documento registrado.', 'Esta captura del archivo ya está registrada.']) {
+    await importFile.click();
+    await upload.getByLabel('Archivo PDF, DOCX o TXT').setInputFiles({
+      name: 'texto de investigación.txt', mimeType: 'text/plain', buffer: raw,
+    });
+    await upload.getByLabel('Procedencia y base de acceso').fill('Solo uso interno');
+    await upload.getByLabel('Autoría del contenido').selectOption('publication');
+    await upload.getByLabel('Tipo de contenido').selectOption('abstract');
+    await upload.getByLabel('Localizador general').fill('Lugar diferente');
+    await upload.getByText('Ficha bibliográfica opcional').click();
+    await upload.getByLabel('Título bibliográfico').fill('Segunda ficha BIB-001');
+    await upload.getByRole('button', { name: 'Importar documento' }).click();
+    await expect(page.getByText(message, { exact: true })).toBeVisible();
+  }
+  const captures = (await projectSnapshot(page, `/${id}`, 'bib')).documents;
+  expect(captures).toHaveLength(3);
+  expect(captures[2]).toMatchObject({ title: 'Segunda ficha BIB-001', rights: 'Solo uso interno',
+    locator: 'Lugar diferente', level: 'abstract', original_sha256: captures[0].original_sha256 });
+  expect(captures[2].source.id).not.toBe(captures[0].source.id);
 });
 
 test('API real, autenticación y nueve vistas navegables', async ({ page }) => {

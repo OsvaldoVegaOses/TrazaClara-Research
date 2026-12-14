@@ -84,15 +84,18 @@ class LRC001(HTTPFixture, unittest.TestCase):
                                                     provenance="human", state="exploratory"), question["id"], 1)
             for record, source in zip((first, second), self.profiles.fixed["ordered_passages"], strict=True):
                 pmcid = source["publication_version"].split(".")[0]
+                verified = r.object(db, PROJECT, OWNER, dict(kind="source", text=pmcid,
+                                   verification="Identidad y versión confirmadas en la prueba local."))
+                source_ref = r.references(db, PROJECT, [verified])[0]
                 r.put(db, "documents", PROJECT, OWNER, dict(
                     doi=source["doi"], origin="pubmed_central", identity="registered_pmcid", locator=pmcid,
                     publication_version=source["publication_version"], text=record["text"], level="full_text",
-                    license="https://creativecommons.org/licenses/by/4.0/"),
+                    license="https://creativecommons.org/licenses/by/4.0/", source=source_ref),
                     source["document_id"], source["document_version"])
                 documentary = dict(document=source["document_id"], version=source["document_version"],
-                                   locator=record["locator"], consulted_by=OWNER)
+                                   locator=record["locator"], consulted_by=OWNER, level="full_text")
                 r.put(db, "objects", PROJECT, OWNER, dict(
-                    kind="fragment", text=record["text"], refs=[question_ref], provenance="human", state="original",
+                    kind="fragment", text=record["text"], refs=[source_ref, question_ref], provenance="human", state="original",
                     documentary=documentary), record["id"], record["version"])
             Adaptive(r).charter(db, PROJECT, OWNER, dict(
                 purpose="Prueba local", questions=[question_ref], epistemology="Interpretativa", methodology="Humana",

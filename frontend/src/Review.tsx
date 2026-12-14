@@ -230,6 +230,7 @@ export function Review({ data, token, focus, select, refresh, refreshing, onInsp
   const proposals = cycle ? events.filter(item => cycleHistory?.outcome?.events?.includes(item.id) ||
     active?.proposals?.some(proposal => proposal.id === item.id)) : [];
   const pending = proposals.filter(item => item.state && blockingStates.has(item.state));
+  const reformulating = proposals.filter(item => item.state === 'reformulation');
   const blocked = sending || refreshing || !!conflict;
   const title = (item: ReviewItem) => item.kind === 'cycle' ? item.state === 'stopped' ? 'Ciclo cerrado' : 'Revisar ciclo'
     : item.kind === 'run' ? item.state === 'reviewed' ? 'Ejecución independiente evaluada' : 'Evaluar ejecución independiente'
@@ -285,6 +286,9 @@ export function Review({ data, token, focus, select, refresh, refreshing, onInsp
     {cycle && <Panel title={cycle.state === 'stopped' ? 'Ciclo cerrado' : 'Cierre del ciclo'}><div className="panel-content">
       <Badge value={cycle.state} />
       {cycle.state === 'stopped' && cycle.decision && <p>{cycle.decision.reason} · {cycle.decision.actor}</p>}
+      {cycle.state === 'awaiting_human_review' && !!reformulating.length && <p>
+        Las propuestas en reformulación seguirán abiertas en la bandeja de revisión después del cierre.
+      </p>}
       {cycle.state === 'awaiting_human_review' && (pending.length ? <>
         <p>Resuelve las propuestas pendientes antes de cerrar el ciclo.</p>
         <ul className="plain-list">{pending.map(item => <li key={item.id}><button className="text-button" type="button"

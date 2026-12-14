@@ -84,6 +84,8 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
                                   "complexity_plans", "fuzzy_sets", "memberships", "configurations")}
                 data["documents"] = [{k: v for k, v in item.items() if k != "text"}
                                      for item in r.rows(db, "documents", project)]
+                data["documentary_status"] = [r.documentary_status(db, project, item)
+                                              for item in data["objects"] if item.get("documentary")]
                 data["review_queue"] = review_queue.inbox(r, db, project) if role in {"owner", "reviewer"} else []
                 return dict(project=r.get(db, "projects", project, project), catalog=list(CATALOG.values()),
                             role=role, document_repository=True,

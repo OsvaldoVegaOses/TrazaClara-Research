@@ -104,7 +104,7 @@ export function Library({ token, data, refresh, onInspect }: {
     setAdding(undefined);
     setOpened(record.id);
     setFeedback(record.duplicate ? record.origin === 'human_import' ? 'Esta captura ya está registrada.'
-      : 'Este archivo ya está registrado en el proyecto.' : 'Documento registrado.');
+      : 'Esta captura del archivo ya está registrada.' : 'Documento registrado.');
     refresh();
   }
   function passageSaved(record: ResearchObject) {
@@ -139,17 +139,18 @@ export function Library({ token, data, refresh, onInspect }: {
         : <ul className="record-list">{documents.map(item => {
           const source = resolve(data, item.source);
           const title = item.title ?? source?.bibliography?.title ?? source?.text ?? item.locator;
-          const location = item.origin === 'human_import' && item.locator !== title ? item.locator : '';
+          const location = item.locator !== title ? item.locator : '';
+          const rights = item.origin === 'local_file' && item.rights ? ` · ${clipped(item.rights, 100)}` : '';
           const expanded = opened === item.id;
           const controls = `${documentPanel}-${item.id}`;
           return <li key={refKey(item)}>
             <button type="button" className="record-row" aria-expanded={expanded} aria-controls={controls}
-              aria-label={`${expanded ? 'Cerrar' : 'Abrir'} documento: ${clipped(title, 150)}${location ? ` · ${clipped(location, 120)}` : ''}`}
+              aria-label={`${expanded ? 'Cerrar' : 'Abrir'} documento: ${clipped(title, 150)}${location ? ` · ${clipped(location, 120)}` : ''}${rights}`}
               onClick={() => setOpened(expanded ? '' : item.id)}>
               <span className="record-icon"><FileText size={17} aria-hidden="true" /></span>
               <span className="record-copy"><strong>{clipped(title, 150)}</strong>
                 <small>{label(item.level)} · v{item.version} · {item.format?.toUpperCase() ?? label(item.origin)}
-                  {location && ` · ${clipped(location, 120)}`}</small></span>
+                  {location && ` · ${clipped(location, 120)}`}{rights}</small></span>
               {item.origin === 'simulation' && <Badge value="simulation" />}
               <ChevronDown size={16} aria-hidden="true" />
             </button>

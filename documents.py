@@ -153,58 +153,62 @@ class Documents:
         content = self.repository.read_inbox(project, self.shared_inbox, name)
         return self.import_file(project, actor, name, content, data, "inbox")
 
-    def existing_file(self, db, project, actor, digest, data):
-        source = self.source(db, project, data["source"]) if data.get("source") is not None else None
-        text_origin = data.get("text_origin")
-        return next((item for item in self.r.latest(db, "documents", project)
-                     if item["origin"] == "local_file" and item["original_sha256"] == digest
-                     and (source is None or item["source"] == source)
-                     and (text_origin is None or item.get("text_origin", "unclassified") == text_origin)
-                     and (text_origin != "researcher_summary" or item.get("text_author") == actor)), None)
-
-    def duplicate(self, capture):
-        self.original(capture)
-        self.repository.locations(capture["extracted_sha256"])
-        return dict(capture, duplicate=True)
-
     def import_file(self, project, actor, name, raw, data, received_via="upload"):
         r = self.r
         with r.transaction(write=False) as db:
             r.access(db, project, actor, "contribute")
-            format_name = file_format(name)
-            if not raw:
-                raise Problem("El archivo está vacío.")
-            if len(raw) > MAX_FILE_BYTES:
-                raise Problem("El archivo supera el límite de 25 MiB.", 413)
-            digest = sha256(raw).hexdigest()
-            existing = self.existing_file(db, project, actor, digest, data)
-        if existing:
-            return self.duplicate(existing)
+        format_name = file_format(name)
+        if not raw:
+            raise Problem("El archivo está vacío.")
+        if len(raw) > MAX_FILE_BYTES:
+            raise Problem("El archivo supera el límite de 25 MiB.", 413)
+        digest = sha256(raw).hexdigest()
         level = options([data.get("level", "full_text")], LEVELS)[0]
         text_origin = options([data.get("text_origin", "unclassified")], TEXT_ORIGINS)[0]
         rights = required(data.get("rights"))
         locator = required(data.get("locator") or name)
         extractor, metadata, locations = extract(format_name, raw)
+        source_ref = data.get("source")
+        bibliography = Bibliography(r)
+        requested = dict(level=level, rights=rights, locator=locator, format=format_name, text_origin=text_origin)
+        if text_origin == "researcher_summary":
+            requested["text_author"] = actor
+        if source_ref is None:
+            title = required(data.get("title") or str(metadata.get("title") or "").strip()[:500] or Path(name).stem)
+            local_metadata = bibliography.local_metadata(title, data, metadata)
         with r.transaction() as db:
             r.access(db, project, actor, "contribute")
-            existing = self.existing_file(db, project, actor, digest, data)
-            if existing:
-                return self.duplicate(existing)
-            source_ref = data.get("source")
-            if source_ref is None:
-                title = required(data.get("title") or str(metadata.get("title") or "").strip()[:500] or Path(name).stem)
-                source_ref = Bibliography(r).local_source(db, project, actor, title, data, metadata)
-            source = self.source(db, project, source_ref)
+            source = self.source(db, project, source_ref) if source_ref is not None else None
+            captures = [item for item in r.latest(db, "documents", project)
+                        if item["origin"] == "local_file" and item["original_sha256"] == digest]
+            reusable_source = None
+            for item in captures:
+                pointer = item["source"]
+                if source is not None:
+                    if (pointer["id"], pointer["version"]) != (source["id"], source["version"]):
+                        continue
+                else:
+                    citation = r.get(db, "objects", project, pointer["id"], pointer["version"])
+                    if (citation.get("bibliography") != local_metadata or citation["provenance"] != "external_pending"
+                            or r.has_simulation(db, project, [citation])):
+                        continue
+                    reusable_source = pointer
+                comparable = dict(item, text_origin=item.get("text_origin", "unclassified"))
+                if all(comparable.get(field) == value for field, value in requested.items()):
+                    self.original(item)
+                    self.repository.locations(item["extracted_sha256"])
+                    return dict(item, duplicate=True)
+            if source is None:
+                source = self.source(db, project, reusable_source or bibliography.local_source(db, project, actor, local_metadata))
             citation = r.get(db, "objects", project, source["id"], source["version"])
             title = citation.get("bibliography", {}).get("title") or citation["text"]
             original, extracted = self.repository.preserve(raw, locations)
             text = self.extracted_text(locations)
             return self.record_capture(db, project, actor, source, dict(
-                title=title, locator=locator, rights=rights, origin="local_file", level=level,
-                filename=name, format=format_name, size=len(raw), received_via=received_via,
+                title=title, origin="local_file", filename=name, size=len(raw), received_via=received_via,
                 extractor=extractor, original_sha256=original, extracted_sha256=extracted,
                 location_count=len(locations), extraction_status="extracted" if text else "unavailable",
-                text_origin=text_origin, **({"text_author": actor} if text_origin == "researcher_summary" else {}),
+                **requested,
             ), sha256(text.encode("utf-8")).hexdigest())
 
     @staticmethod
@@ -274,6 +278,7 @@ class Documents:
             raise Problem("Vincule únicamente preguntas de investigación.")
         paraphrase = required(data["paraphrase"]) if data.get("paraphrase") else None
         source = self.source(db, project, document["source"])
+        source_record = r.get(db, "objects", project, source["id"], source["version"])
         text_origin = document.get("text_origin", "publication" if document["origin"] == "pubmed_central" else "unclassified")
         fragment = r.object(db, project, actor, dict(
             kind="fragment", text=excerpt, refs=[source, *subjects],
@@ -282,7 +287,7 @@ class Documents:
             documentary=dict(document=document["id"], version=document["version"], level=document["level"],
                              locator=locator, paraphrase=paraphrase, consulted_by=actor, literal_match=True,
                              origin=document["origin"], text_origin=text_origin, text_author=document.get("text_author"),
-                             source_verified=source["provenance"] == "external_verified",
+                             source_verified=source["provenance"] == "external_verified" and bool(source_record.get("verification")),
                              **({"location": section["id"]} if section else {})))
         r.audit(db, project, actor, "document.passage_consulted", document=document["id"], fragment=fragment["id"],
                 level=document["level"])

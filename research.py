@@ -192,17 +192,34 @@ class Research:
         return result
 
     def provenance(self, db, project, item):
-        info = item.get("documentary") or {}
-        if item["provenance"] == "external_verified" and info and not info.get("text_origin"):
-            try:
-                document = self.get(db, "documents", project, info["document"], info["version"])
-            except Problem as error:
-                if error.status != 404:
-                    raise
-                return "external_pending"
-            if document["origin"] != "pubmed_central":
-                return "external_pending"
-        return item["provenance"]
+        return (self.documentary_status(db, project, item)["provenance"]
+                if item.get("documentary") else item["provenance"])
+
+    def documentary_status(self, db, project, item):
+        info = item["documentary"]
+        document = self.documentary_record(db, "documents", project, {"id": info["document"], "version": info["version"]})
+        text_origin = document.get("text_origin", "publication" if document.get("origin") == "pubmed_central" else "unclassified")
+        pointer = document.get("source") or {}
+        source = self.documentary_record(db, "objects", project, pointer) if pointer else {}
+        cited = any(ref["id"] == source["id"] and ref["version"] == source["version"]
+                    for ref in item["refs"]) if source.get("kind") == "source" else False
+        verified = cited and source["provenance"] == "external_verified" and bool(source.get("verification"))
+        if text_origin == "researcher_summary":
+            provenance = "internal"
+        elif text_origin == "publication" and verified and info.get("consulted_by") and document.get("origin") != "simulation":
+            provenance = "external_verified"
+        else:
+            provenance = "external_pending"
+        return dict(id=item["id"], version=item["version"], provenance=provenance,
+                    text_origin=text_origin, source=pointer if cited else None, source_verified=verified)
+
+    def documentary_record(self, db, table, project, pointer):
+        try:
+            return self.get(db, table, project, pointer["id"], pointer["version"])
+        except Problem as error:
+            if error.status != 404:
+                raise
+            return {}
 
     def references(self, db, project, refs):
         if not isinstance(refs, list) or len(refs) > 100:

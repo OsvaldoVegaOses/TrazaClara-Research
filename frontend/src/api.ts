@@ -15,6 +15,7 @@ export type ResearchObject = Row & {
   } };
 };
 export type ObjectStatus = Ref & { status: string; contested: boolean; event?: string; incorporation_decision?: string };
+export type DocumentaryStatus = Ref & { provenance: string; text_origin: string; source: Ref | null; source_verified: boolean };
 export type Link = Row & { kind: string; left: Ref; right: Ref; evidence?: { justification?: string; functions?: string[] } };
 export type Assessment = { decision: string; adequacy: string; reasons: string; reviewer: string; follow_up?: string[] };
 export type Outcome = {
@@ -76,6 +77,7 @@ export type CatalogItem = Ref & { name: string; description: string; state: stri
 export type Charter = Row & { questions: Ref[]; purpose: string; policy?: { level?: string; autonomy?: string } };
 export type ProjectData = {
   project: Project; role: Role; catalog: CatalogItem[]; objects: ResearchObject[]; object_status: ObjectStatus[];
+  documentary_status?: DocumentaryStatus[];
   document_repository?: boolean;
   links: Link[]; events: KnowledgeEvent[]; tasks: Task[]; runs: Run[]; cycles: Cycle[]; charters: Charter[];
   documents: Document[]; activity: Activity[]; decisions: Decision[]; review_queue: ReviewItem[];

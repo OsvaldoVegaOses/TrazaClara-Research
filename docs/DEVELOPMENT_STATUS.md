@@ -1,5 +1,11 @@
 # Estado de desarrollo
 
+## Segunda revisión de la primera entrega
+
+- OP01 aplica la verificación de la versión de fuente citada a capturas históricas y nuevas. El inspector muestra el criterio vigente junto a la procedencia registrada cuando difieren.
+- El cierre ordinario exige evaluar la operación. La bandeja indica cuándo una propuesta continuará en reformulación. Las importaciones conservan los metadatos de cada captura y comparten los bytes originales por SHA-256.
+- Pasaron 77 pruebas Python, 24 casos sintéticos de Playwright, compilación, regresión de la interfaz anterior y los recorridos adicionales del paquete de revisión. La auditoría de solo lectura confirmó que las dos citas PMC de la observación de OP01 enlazan fuentes v1 pendientes. [Resultados y paquete complementario](13_12/TrazaClara_Revision_3bd882d.md#implementación-y-comprobación-en-la-copia-local).
+
 ## Correcciones de la revisión de la primera entrega
 
 - Biblioteca distingue la autoría del contenido, la coincidencia literal y la verificación de la versión de fuente. El Cuaderno conserva las lecturas propias y los pasajes citados. Las capturas manuales históricas quedan disponibles para revisión y los cambios en localizador o condiciones de uso generan otra captura.
