@@ -32,6 +32,7 @@ const labels: Record<string, string> = {
   indeterminacy: 'Indeterminación', complementarity: 'Complementariedad', divergence: 'Divergencia',
 };
 const activityLabels: Record<string, string> = {
+  'memory.reviewed': 'Lectura provisional de OP01 registrada',
   'project.created': 'Proyecto creado', 'evidence.updated': 'Evidencia actualizada',
   'evidence.linked': 'Relación registrada', 'evidence.relationship_proposed': 'Relación propuesta',
   'bibliography.pilot_loaded': 'Piloto bibliográfico registrado', 'bibliography.pilot_refined': 'Piloto bibliográfico ajustado',
@@ -110,7 +111,7 @@ export function ErrorNotice({ children, retry }: { children: ReactNode; retry?: 
 
 export function RefButton({ data, reference, onInspect }: { data: ProjectData; reference: Ref; onInspect: (ref: Ref) => void }) {
   const record = resolve(data, reference);
-  return <button className="ref-button" onClick={() => onInspect(reference)}>
+  return <button type="button" className="ref-button" onClick={() => onInspect(reference)}>
     <span>{clipped(record?.text ?? label(reference.kind) + ' · ' + reference.id, 90)}</span>
     <small>v{reference.version}</small><ArrowUpRight aria-hidden="true" size={14} />
   </button>;

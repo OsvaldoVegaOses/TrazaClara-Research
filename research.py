@@ -61,7 +61,7 @@ class Research:
         self.path = path
         with self.transaction() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version > 7:
+            if version > 8:
                 raise RuntimeError("La base requiere una versión más reciente de TrazaClara.")
             if version == 0:
                 for table in ("projects", "objects", "events", "decisions", "activity", "tasks", "runs", "links"):
@@ -114,6 +114,11 @@ class Research:
                     request TEXT NOT NULL, fingerprint TEXT NOT NULL, record TEXT NOT NULL,
                     PRIMARY KEY(actor,project,operation,request))""")
                 db.execute("PRAGMA user_version=7")
+            if version < 8:
+                db.execute("""CREATE TABLE memory_reviews(
+                    seq INTEGER PRIMARY KEY, project TEXT NOT NULL, id TEXT NOT NULL,
+                    version INTEGER NOT NULL, body TEXT NOT NULL, UNIQUE(project,id,version))""")
+                db.execute("PRAGMA user_version=8")
 
     @contextmanager
     def transaction(self, *, write=True):

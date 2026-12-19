@@ -9,6 +9,7 @@ import { ActivityList, Brand, Empty, ErrorNotice, Panel, chronological, date, la
 import { Dashboard, ExperimentCard, Laboratory, Orchestrator, RecordsView } from './views';
 import { Inspector } from './Inspector';
 import { Library } from './Library';
+import { MemoryReview } from './MemoryReview';
 import { NewProjectDialog } from './NewProjectDialog';
 import { NotebookEntryDialog } from './NewQuestionDialog';
 import { Review } from './Review';
@@ -193,7 +194,10 @@ function Session({ token, initialProjects, onExit }: { token: string; initialPro
           {page === 'orquestador' && <Orchestrator data={data} onInspect={inspect} />}
           {page === 'revision' && <Review data={data} token={token} focus={reviewFocus} select={setReviewFocus} refresh={refresh}
             refreshing={resource.loading || !!resource.error} onInspect={inspect} />}
-          {page === 'reflexividad' && <Panel title="Estado del experimento"><div className="panel-content"><ExperimentCard experiment={experiment} role={data.role} expanded /></div></Panel>}
+          {page === 'reflexividad' && <>
+            {data.role !== 'researcher' && <MemoryReview data={data} token={token} revision={revision} refresh={refresh} onInspect={inspect} />}
+            <Panel title="Estado del experimento"><div className="panel-content"><ExperimentCard experiment={experiment} role={data.role} expanded /></div></Panel>
+          </>}
           {page === 'historial' && <><Panel title="Actividad del proyecto"><ActivityList data={data} items={chronological(data.activity)} onInspect={inspect} /></Panel>
             <Panel title="Decisiones registradas">{data.decisions.length ? <ol className="activity-list">{chronological(data.decisions).map(item =>
               <li key={item.id}><span className="activity-icon"><Activity aria-hidden="true" size={16} /></span><div>

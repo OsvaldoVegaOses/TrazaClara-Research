@@ -101,3 +101,37 @@ Este registro fija la procedencia de la oración para la ficha provisional. La a
 Usar OP01 para diseñar la ficha. Reservar casos diferentes para evaluarla con dos revisores, alternando formatos y manteniendo iguales los documentos disponibles. Comparar correcciones justificadas, falsas alarmas y tiempo por caso. Continuar si se corrige una extrapolación con fundamento y se conservan los aciertos de los controles. Una sola comparación exploratoria no acredita eficacia general.
 
 Para el contraste científico de C01, mantener pendientes las decisiones humanas. La API permite proponer OP16 cuando la versión elegida de la triangulación tiene resultados y se encuentra en `pending_review` o `reviewed`. El ensayo local utilizó dos pasajes ficticios de origen común. El caso real C01 compara cuatro publicaciones mediante TR04 y exige su propia evaluación.
+
+## Ficha de memoria implementada · 19 de diciembre de 2026
+
+La implementación local parte de `main` en `feb3f0c`, que ya incluía las dos revisiones de la primera entrega. Se usó la salida de OP01 como ejemplo de diseño. La interpretación científica sigue pendiente.
+
+### Recorrido
+
+1. Con el rol de propietario o revisor, selecciona el proyecto donde quieres conservar la lectura. Abre **Reflexividad → Prueba de memoria · OP01**. El ejemplo puede consultarse en un proyecto de prueba vacío porque los archivos pertenecen al repositorio. La ejecución histórica corresponde a TCE-CAL-001.
+2. En **Hipótesis completa y procedencia**, comprueba el contexto y el límite de la oración. Abre **Solicitud enviada** para leer la pregunta y los dos pasajes que recibió el proveedor. Las versiones históricas de las fuentes PMC requieren cotejo antes de cualquier uso nuevo.
+3. Pulsa **Crear ficha provisional**. Escribe tu interpretación. Para cada vía, indica qué aporta o qué deja sin resolver cada antecedente, su origen, su función y cuándo lo identificaste. Puedes registrar un vacío sin atribuirle una cita. Los antecedentes del proyecto se abren en el inspector por ID y versión.
+4. En cada vía registra juicio, objeción o límite, motivo y acción siguiente. Guarda y vuelve a entrar. El **Historial de lecturas** conserva las versiones de cada persona con su fecha. **Revisar mi ficha** parte de la última versión propia. Si otra sesión ya la modificó, compara el borrador con la versión vigente antes de volver a guardar. El borrador solo se conserva mientras permanezcas en esa vista.
+
+### Procedencia y límites
+
+| Origen | Comprobación |
+| --- | --- |
+| Solicitud enviada | Coincidencia de ID y versión con uno de los tres registros del [cuerpo archivado](../experiments/LRC-001-A/condicion-a.json). Se cotejan las huellas de solicitud y [salida](../TCE-CAL-001-OP01.json) al leer y guardar. |
+| Memoria previa al envío | La versión del proyecto debe existir antes del envío de la [ejecución de calibración](../TCE-CAL-001.md) y quedar fuera de la solicitud. La fecha del registro acredita disponibilidad en la base. Determinar si el antecedente influyó en la investigación corresponde al revisor. |
+| Otra sección de la misma publicación | Se exige un pasaje declarado de publicación, con DOI coincidente y texto diferente al enviado. El revisor comprueba la sección, la dependencia documental y el alcance del pasaje. |
+| Literatura revisada después | Se elige una fuente o un pasaje del proyecto. La fecha declarada debe ser igual o posterior al día del envío. Cuando coinciden los días, el orden dentro del día queda sujeto a cotejo humano. |
+
+La función de un antecedente expresa el juicio de quien lee. Una fuente pendiente sigue pendiente, y se indica el linaje simulado. Guardar la ficha agrega una versión y una entrada de actividad. Se conservan objetos, decisiones, eventos, tareas, ciclos y ejecuciones.
+
+### Implementación y pruebas locales
+
+- [API](../../server.py) y [reglas de la ficha](../../memory_review.py) en `GET` y `POST /api/projects/{proyecto}/memory/op01`. [SQLite](../../research.py) agrega `memory_reviews` al pasar al esquema 8 durante la apertura. Mantén una copia de la base antes de abrirla con el servidor actualizado si necesitas volver al esquema 7.
+- [Formulario e historial](../../frontend/src/MemoryReview.tsx) integrados en [Reflexividad](../../frontend/src/main.tsx). El historial es visible para quienes tienen permiso de revisión en ese proyecto. No ofrece evaluación ciega.
+- `python -B -m unittest discover -s tests -v` aprobó 83 pruebas, incluidas [seis de memoria](../../tests/test_memory_review.py). Se probaron la migración desde el esquema 7, dos identidades, el aislamiento entre proyectos, la integridad del anclaje, la procedencia y el conflicto HTTP 409.
+- En `frontend/`, pasaron `npm run build` y 25 [casos sintéticos](../../frontend/tests/workspace.spec.ts) de Playwright. El caso opcional omitido en esa pasada se aprobó por separado sobre una copia temporal de la observación. El recorrido nuevo a 390 px recuperó una fuente v1 después de crear la v2, conservó el borrador ante un 409 y recuperó el juicio anterior en la ficha v3. También pasó `node tests/browser.cjs`.
+- Coincidieron las huellas SHA-256 de las cinco bases originales antes y después de las pruebas. Los 14 archivos de calibración y LRC-001-A cotejados coinciden byte a byte con `feb3f0c`. Sin nuevos envíos a proveedores ni cambios en el orden experimental.
+
+### Evaluación humana pendiente
+
+Reserva OP01 para el diseño. Para el ensayo con casos nuevos, entrega los mismos documentos a dos revisores y alterna el formato de lectura entre casos. Recoge las respuestas por separado antes de compartirlas. Registra por caso el formato, el tiempo, la extrapolación detectada, la cita que justifica cada corrección, las falsas alarmas y los aciertos conservados. La prueba técnica verifica el registro y la recuperación. La eficacia del instrumento queda por medir.

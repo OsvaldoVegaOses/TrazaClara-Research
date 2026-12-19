@@ -14,7 +14,7 @@ const observed = process.env.UX001_OBSERVATION_DB;
 const project = 'piloto-futuro-restringido';
 const credentials = Object.fromEntries(
   ['local', 'contributor', 'visitor', 'first', 'second', 'retry', 'refresh', 'isolated', 'questions', 'reviewer', 'library', 'library-compat', 'bib',
-    'delivery', 'review-owner', 'delivery-reviewer', 'delivery-reader', 'replay', 'recapture', 'pmc-history']
+    'delivery', 'review-owner', 'delivery-reviewer', 'delivery-reader', 'replay', 'recapture', 'pmc-history', 'memory']
     .map(name => [name, randomBytes(32).toString('hex')]),
 );
 const python = process.env.TRAZACLARA_PYTHON || 'python';
@@ -1250,6 +1250,85 @@ test('el rol investigador carece de bandeja y el visitante obtiene estado vacío
   expect(requested.some(address => address.includes('/experiments/'))).toBe(false);
   await login(page, 'visitor');
   await expect(page.getByText('No hay proyectos accesibles')).toBeVisible();
+});
+
+test('memoria de OP01 conserva citas, discrepancias y borrador ante 409 en móvil', async ({ page }) => {
+  const actor = 'memory';
+  const project = await post(page, '', { title: 'Prueba de memoria aislada' }, actor);
+  const base = '/' + project.id;
+  const source = await post(page, base + '/objects', { kind: 'source', text: 'Libro ficticio inicial' }, actor);
+  const before = await projectSnapshot(page, base, actor);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page, actor);
+  await nav(page, 'Reflexividad').click();
+  const panel = page.locator('.memory-review');
+  await expect(panel.locator('blockquote')).toHaveText(
+    'Una transferencia previsible podría reducir la incertidumbre material y facilitar compromisos a más largo plazo.');
+  await panel.getByText('Hipótesis completa y procedencia').click();
+  await expect(panel.getByText(/\/proposed_objects\/2\/text/)).toContainText('[0, 112)');
+  await panel.getByText('Solicitud enviada · 3 registros').click();
+  await expect(panel.getByText(/Cash transfer programmes vary/)).toBeVisible();
+  await panel.getByText('Solicitud enviada · 3 registros').click();
+  await panel.getByRole('button', { name: 'Crear ficha provisional' }).press('Enter');
+  await panel.getByLabel('Mi interpretación').fill('Lectura provisional de prueba');
+  const material = panel.getByRole('group', { name: 'Vía material' });
+  const social = panel.getByRole('group', { name: 'Vía psicosocial' });
+  await material.getByLabel('Origen').selectOption('request');
+  await material.getByLabel('Registro y versión').selectOption({ index: 2 });
+  await material.getByLabel('Función').selectOption('conceptual');
+  await social.getByLabel('Origen').selectOption('missing');
+  for (const [i, group] of [material, social].entries()) {
+    await group.getByLabel('Fecha de identificación').fill('2026-12-06');
+    await group.getByLabel('Qué aporta o qué falta').fill('Explicación ' + i);
+    await group.getByLabel('Juicio actual').fill('Juicio inicial ' + i);
+    await group.getByLabel('Objeción o límite').fill('Objeción ' + i);
+    await group.getByLabel('Motivo del juicio').fill('Motivo ' + i);
+    await group.getByLabel('Acción siguiente').fill('Acción ' + i);
+  }
+  await material.getByRole('button', { name: 'Añadir antecedente' }).click();
+  const extra = material.getByRole('group', { name: 'Antecedente 2' });
+  await extra.getByLabel('Origen').selectOption('later');
+  await extra.getByLabel('Registro y versión').selectOption(source.id + '@1');
+  await extra.getByLabel('Función').selectOption('dependency');
+  await extra.getByLabel('Fecha de identificación').fill('2026-12-07');
+  await extra.getByLabel('Qué aporta o qué falta').fill('Comparte la misma base');
+  await expect(extra.getByText('Fuente externa por verificar')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const save = panel.getByRole('button', { name: 'Guardar ficha provisional' });
+  await save.click();
+  await expect(panel.getByRole('status')).toContainText('guardada · v1');
+  const after = await projectSnapshot(page, base, actor);
+  for (const key of ['objects', 'tasks', 'events', 'runs', 'cycles', 'decisions']) expect(after[key]).toEqual(before[key]);
+  await post(page, base + '/objects', { kind: 'source', id: source.id, version: 1, text: 'Libro ficticio revisado' }, actor);
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+  await login(page, actor);
+  await nav(page, 'Reflexividad').click();
+  await panel.getByText(/^memory · v1/).click();
+  await expect(panel.getByText(/Lectura provisional de prueba/)).toBeVisible();
+  await expect(panel.getByText(/Cash transfer programmes vary/).last()).toBeVisible();
+  await panel.getByRole('button', { name: /Libro ficticio inicial/ }).click();
+  const inspector = page.getByRole('complementary', { name: 'Inspector y contexto' });
+  await expect(inspector.getByLabel('Versión del objeto')).toHaveValue('1');
+  await page.keyboard.press('Escape');
+  await panel.getByRole('button', { name: 'Revisar mi ficha' }).click();
+  await social.getByLabel('Juicio actual').fill('Mi borrador en conflicto');
+  const path = base + '/memory/op01';
+  const { reviews, anchor } = await projectSnapshot(page, path, actor);
+  const first = reviews[0];
+  await post(page, path, { ...first, sha256: anchor.sha256,
+    psychosocial: { ...first.psychosocial, judgment: 'Otra edición de mi ficha' } }, actor);
+  const conflict = page.waitForResponse(r => r.url().endsWith(path) && r.status() === 409);
+  await save.click();
+  await conflict;
+  await expect(panel.getByText('Revisa tu ficha vigente · v2')).toBeVisible();
+  await expect(social.getByLabel('Juicio actual')).toHaveValue('Mi borrador en conflicto');
+  await expect(save).toBeDisabled();
+  await panel.getByRole('button', { name: 'Conservar mi borrador sobre v2' }).click();
+  await save.click();
+  await expect(panel.getByRole('status')).toContainText('guardada · v3');
+  await panel.getByText(/^memory · v3/).click();
+  await expect(panel.getByText('Juicio anterior · Otra edición de mi ficha')).toBeVisible();
+  await expect(panel.getByText(/Mi borrador en conflicto/)).toBeVisible();
 });
 
 test('la observación conservada se muestra y se evalúa sin incorporar un KnowledgeEvent', async ({ page }, testInfo) => {

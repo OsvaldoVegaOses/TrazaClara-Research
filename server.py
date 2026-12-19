@@ -24,6 +24,7 @@ from orchestrator import ResearchOrchestrator
 from pilot import seed
 from research import Problem, Research, required
 import review_queue
+import memory_review
 from vee001 import load_vee001
 
 ROOT = Path(__file__).resolve().parent
@@ -73,6 +74,10 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
             project = parts[3]
             role = r.access(db, project, actor)
             tail = parts[4:]
+            if tail == ["memory", "op01"]:
+                r.access(db, project, actor, "review")
+                return (memory_review.packet(r, db, project, actor) if reading else
+                        memory_review.save(r, db, project, actor, data))
             if tail[:2] == ["experiments", EXPERIMENT]:
                 return self.experimental_route(db, project, actor, tail[2:], data, reading)
             if reading and not tail:

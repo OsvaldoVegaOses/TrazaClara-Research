@@ -1,5 +1,11 @@
 # Estado de desarrollo
 
+## 19 de diciembre de 2026 · Ficha provisional de memoria de OP01
+
+- En **Reflexividad → Prueba de memoria · OP01**, el propietario y los revisores pueden consultar la solicitud y la hipótesis archivadas, registrar interpretaciones por vía y volver al juicio anterior. Cada persona conserva su historial dentro del proyecto. La lectura no evalúa la operación ni decide sobre AV01 o C01.
+- Al abrir una base con la nueva versión del servidor, SQLite añade la tabla `memory_reviews` en el esquema 8. La migración se probó en bases desechables. La copia local de desarrollo conserva las cinco bases originales sin cambios.
+- Pasaron las 83 pruebas Python, la compilación de React, 25 recorridos sintéticos de Playwright, la prueba opcional de calibración en copia temporal y la regresión de la interfaz anterior. Queda pendiente la evaluación del instrumento con revisores humanos en casos distintos de OP01. [Uso, alcance y verificación](13_12/TrazaClara_Proxima_entrega.md#ficha-de-memoria-implementada--19-de-diciembre-de-2026).
+
 ## Segunda revisión de la primera entrega
 
 - OP01 aplica la verificación de la versión de fuente citada a capturas históricas y nuevas. El inspector muestra el criterio vigente junto a la procedencia registrada cuando difieren.

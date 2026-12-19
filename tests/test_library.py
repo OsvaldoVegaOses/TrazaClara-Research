@@ -304,6 +304,7 @@ class Library(HTTPFixture, unittest.TestCase):
                              dict(cycle, state="awaiting_analysis", analysis_candidates=[candidate], plan=plan),
                              cycle["id"], cycle["version"] + 1)
             db.execute("DROP TABLE creation_requests")
+            db.execute("DROP TABLE memory_reviews")
             db.execute("PRAGMA user_version=6")
         self.research = Research(self.path)
         self.start()
