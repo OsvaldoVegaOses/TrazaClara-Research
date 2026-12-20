@@ -74,6 +74,8 @@ def create_server(research, users, port=8765, *, adapter=None, catalog_fetch=fet
             project = parts[3]
             role = r.access(db, project, actor)
             tail = parts[4:]
+            if not reading and tail == ["memory", "op01", "pair"]:
+                return memory_review.prepare_pair(r, db, project, actor, data)
             if tail == ["memory", "op01"]:
                 r.access(db, project, actor, "review")
                 return (memory_review.packet(r, db, project, actor) if reading else

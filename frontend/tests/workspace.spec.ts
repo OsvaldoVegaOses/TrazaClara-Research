@@ -14,7 +14,8 @@ const observed = process.env.UX001_OBSERVATION_DB;
 const project = 'piloto-futuro-restringido';
 const credentials = Object.fromEntries(
   ['local', 'contributor', 'visitor', 'first', 'second', 'retry', 'refresh', 'isolated', 'questions', 'reviewer', 'library', 'library-compat', 'bib',
-    'delivery', 'review-owner', 'delivery-reviewer', 'delivery-reader', 'replay', 'recapture', 'pmc-history', 'memory']
+    'delivery', 'review-owner', 'delivery-reviewer', 'delivery-reader', 'replay', 'recapture', 'pmc-history', 'memory',
+    'pair-one', 'pair-two']
     .map(name => [name, randomBytes(32).toString('hex')]),
 );
 const python = process.env.TRAZACLARA_PYTHON || 'python';
@@ -1329,6 +1330,109 @@ test('memoria de OP01 conserva citas, discrepancias y borrador ante 409 en móvi
   await panel.getByText(/^memory · v3/).click();
   await expect(panel.getByText('Juicio anterior · Otra edición de mi ficha')).toBeVisible();
   await expect(panel.getByText(/Mi borrador en conflicto/)).toBeVisible();
+});
+
+test('OP01 separa relectura, contexto nuevo e interpretación y protege el primer juicio', async ({ page }) => {
+  const actor = 'pair-one';
+  const peer = 'pair-two';
+  const base = '/' + (await post(page, '', { title: 'Ejercicio de práctica' }, actor)).id;
+  const path = base + '/memory/op01';
+  await post(page, base + '/members', { actor: peer, role: 'reviewer', reason: 'Práctica ficticia' }, actor);
+  const packet = await projectSnapshot(page, path, actor);
+  const sent = packet.request.records[2];
+  const cut = sent.text.split('). ')[0] + ').';
+  const source = await post(page, base + '/objects', { kind: 'source', text: 'Texto ficticio' }, actor);
+  async function cite(text: string, text_origin = 'publication') {
+    const doc = await post(page, base + '/documents/manual', {
+      source, text, text_origin, level: 'full_text', locator: 'Capítulo de prueba', rights: 'Prueba',
+    }, actor);
+    const fragment = await post(page, base + '/documents/passage', {
+      document: doc.id, version: 1, excerpt: text, locator: 'Línea 3', consulted: true, subjects: [],
+    }, actor);
+    return fragment.id + '@1';
+  }
+  const repeated = await cite(cut);
+  const partial = await cite(cut + ' Anexo ficticio sobre el período.');
+  const own = await cite('Mi lectura de la primera frase.', 'researcher_summary');
+  const panel = page.locator('.memory-review');
+  await login(page, actor);
+  await nav(page, 'Reflexividad').click();
+  await panel.getByText('Solicitud enviada · 3 registros').click();
+  await panel.getByText('Instrucciones literales de OP01').click();
+  await expect(panel.getByText(/Evita extrapolar causalidad/)).toBeVisible();
+  await panel.getByText('Solicitud enviada · 3 registros').click();
+  await panel.getByText('Preparar práctica con dos personas').click();
+  await panel.getByLabel('Participante 1').selectOption(actor);
+  await panel.getByLabel('Participante 2').selectOption(peer);
+  await panel.getByRole('button', { name: 'Iniciar práctica en pareja' }).click();
+  await expect(panel.getByText(/Práctica independiente/)).toBeVisible();
+  const create = panel.getByRole('button', { name: 'Crear ficha provisional' });
+  await create.click();
+  await panel.getByLabel('Mi interpretación').fill('Juicio reservado a la primera identidad');
+  const material = panel.getByRole('group', { name: 'Vía material' });
+  const social = panel.getByRole('group', { name: 'Vía psicosocial' });
+  const first = material.getByRole('group', { name: 'Antecedente 1' });
+  await first.getByLabel('Origen').selectOption('later');
+  await expect(first.locator('option[value="' + repeated + '"]')).toHaveCount(0);
+  await expect(first.locator('option[value="' + own + '"]')).toHaveCount(0);
+  await first.getByLabel('Registro y versión').selectOption(partial);
+  await expect(first.locator('mark').first()).toContainText('Meta-analysis');
+  await expect(first.getByText(/Pasaje enviado · v2/)).toBeVisible();
+  await expect(first.getByLabel('Qué agrega el contexto adicional')).toHaveAttribute('required', '');
+  await first.getByLabel('Qué agrega el contexto adicional').fill('Aporta un período ficticio');
+  await first.getByLabel('Función').selectOption('conceptual');
+  await material.getByRole('button', { name: 'Añadir antecedente' }).click();
+  const other = material.getByRole('group', { name: 'Antecedente 2' });
+  await other.getByLabel('Origen').selectOption('rereading');
+  await other.getByLabel('Registro y versión').selectOption(repeated);
+  await expect(other.getByText('Este texto ya estaba en el envío')).toBeVisible();
+  await other.getByLabel('Función').selectOption('dependency');
+  await social.getByLabel('Origen').selectOption('interpretation');
+  await social.getByLabel('Registro y versión').selectOption(own);
+  await social.getByLabel('Función').selectOption('empirical');
+  await social.getByLabel('Pasaje que sustenta').selectOption('request:' + sent.id + '@2');
+  for (const field of [first, other, social]) {
+    await field.getByLabel('Fecha de identificación').fill('2026-12-11');
+    await field.getByLabel('Qué aporta o qué falta').fill('Detalle de prueba');
+  }
+  for (const group of [material, social]) {
+    for (const key of ['Juicio actual', 'Objeción o límite', 'Motivo del juicio', 'Acción siguiente']) {
+      await group.getByLabel(key).fill('Prueba de campo ' + key);
+    }
+  }
+  await panel.getByLabel('Tiempo de lectura').fill('120');
+  await panel.getByRole('button', { name: 'Guardar ficha provisional' }).click();
+  await expect(panel.getByRole('status')).toContainText('guardada · v1');
+  await expect(panel.getByText('En espera de las lecturas iniciales.')).toBeVisible();
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+  await login(page, peer);
+  await nav(page, 'Reflexividad').click();
+  await expect(panel.getByText('Historial de lecturas (0)')).toBeVisible();
+  await expect(panel).not.toContainText('Juicio reservado');
+  await create.click();
+  await first.getByLabel('Origen').selectOption('instructions');
+  await expect(first.getByText(/Evita extrapolar causalidad/)).toBeVisible();
+  const gap = { origin: 'missing', function: 'gap', identified: '2026-12-10', explanation: 'Falta contexto' };
+  const reading = { judgment: 'Lectura independiente', objection: 'Objeción', next_action: 'Contrastar', reason: 'Ficticio' };
+  const { pair } = await projectSnapshot(page, path, peer);
+  await post(page, path, { version: 0, pair_id: pair.id, elapsed_seconds: 76, sha256: packet.anchor.sha256,
+    interpretation: 'Segunda identidad', material: { ...reading, grounds: [{ ...gap, origin: 'instructions', function: 'conceptual' }] },
+    psychosocial: { ...reading, grounds: [gap] } }, peer);
+  await panel.getByRole('button', { name: 'Descartar borrador' }).click();
+  await page.getByRole('button', { name: 'Actualizar datos' }).click();
+  await expect(panel.getByText('Historial de lecturas (2)')).toBeVisible();
+  await panel.getByText(/^pair-one · v1/).click();
+  await expect(panel.getByText(/120 segundos declarados/)).toBeVisible();
+  await expect(panel.getByText(/Aporta un período ficticio/)).toBeVisible();
+  await expect(panel.getByText('Pasaje de respaldo')).toBeVisible();
+  await expect(panel.getByText(/Juicio reservado/)).toBeVisible();
+  await panel.getByText(/^pair-two · v1/).click();
+  await expect(panel.getByText(/Evita extrapolar causalidad/).last()).toBeVisible();
+  await panel.getByRole('button', { name: 'Revisar mi ficha' }).click();
+  await material.getByLabel('Discusión entre revisores').check();
+  await panel.getByRole('button', { name: 'Guardar ficha provisional' }).click();
+  await panel.getByText(/^pair-two · v2/).click();
+  await expect(panel.getByText('Motivos · Discusión entre revisores')).toBeVisible();
 });
 
 test('la observación conservada se muestra y se evalúa sin incorporar un KnowledgeEvent', async ({ page }, testInfo) => {

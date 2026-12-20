@@ -1,5 +1,11 @@
 # Estado de desarrollo
 
+## 19 de diciembre de 2026 · Relectura de OP01 y práctica en pareja
+
+- Se corrigieron los tres hallazgos de la revisión de `1b9b91a`. La ficha distingue recortes ya enviados, contexto adicional e interpretación propia. Permite citar las instrucciones literales y pide el pasaje de respaldo de las observaciones empíricas.
+- El historial compartido sigue disponible. Antes de la primera ficha, el propietario puede preparar una práctica con dos personas. Se conservan las primeras versiones, las citas y el tiempo declarado. El historial se comparte al recibir ambas respuestas.
+- Pasaron 87 pruebas Python, 26 recorridos sintéticos de Playwright, el caso opcional de OP01 en copia temporal, la compilación, la interfaz anterior y los diagnósticos del ZIP. Las fuentes v1 de las dos citas PMC históricas siguen pendientes de cotejo. Queda por realizar la evaluación científica con personas y casos nuevos. [Uso, límites y resultados](19-12/Implementacion_OP01.md).
+
 ## 19 de diciembre de 2026 · Ficha provisional de memoria de OP01
 
 - En **Reflexividad → Prueba de memoria · OP01**, el propietario y los revisores pueden consultar la solicitud y la hipótesis archivadas, registrar interpretaciones por vía y volver al juicio anterior. Cada persona conserva su historial dentro del proyecto. La lectura no evalúa la operación ni decide sobre AV01 o C01.

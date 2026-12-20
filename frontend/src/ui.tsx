@@ -32,6 +32,7 @@ const labels: Record<string, string> = {
   indeterminacy: 'Indeterminación', complementarity: 'Complementariedad', divergence: 'Divergencia',
 };
 const activityLabels: Record<string, string> = {
+  'memory.paired': 'Práctica de lectura independiente preparada',
   'memory.reviewed': 'Lectura provisional de OP01 registrada',
   'project.created': 'Proyecto creado', 'evidence.updated': 'Evidencia actualizada',
   'evidence.linked': 'Relación registrada', 'evidence.relationship_proposed': 'Relación propuesta',
